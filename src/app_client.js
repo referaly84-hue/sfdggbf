@@ -8110,9 +8110,9 @@ async function pgClub(app) {
 
   <div class="tabs">
     <button data-t="matches" class="${CT === 'matches' ? 'on' : ''}">Матчи и тактика</button>
+    <button data-t="logistics" class="${CT === 'logistics' ? 'on' : ''}" style="${(c.awayLogistics?.unplannedCount || 0) > 0 && CT !== 'logistics' ? 'background:#fffbeb;color:#92400e;font-weight:700' : ''}">✈️ Выезд ${(c.awayLogistics?.unplannedCount || 0) ? `(${c.awayLogistics.unplannedCount})` : ''}</button>
     <button data-t="stadium" class="${CT === 'stadium' ? 'on' : ''}" style="${(c.stadiumMatchday?.motNeedActionCount || 0) > 0 && CT !== 'stadium' ? 'background:#fefce8;color:#854d0e;font-weight:700;border-color:#f59e0b' : ''}">🎭 Стадион ${(c.stadiumMatchday?.motNeedActionCount || 0) > 0 ? `(⭐ ${c.stadiumMatchday.motNeedActionCount})` : ''}</button>
     <button data-t="community" class="${CT === 'community' ? 'on' : ''}">🤝 Общество${(c.fanRating?.stats?.totalActions || 0) > 0 ? ` (${c.fanRating.stats.totalActions})` : ''}</button>
-    <button data-t="logistics" class="${CT === 'logistics' ? 'on' : ''}" style="${(c.awayLogistics?.unplannedCount || 0) > 0 && CT !== 'logistics' ? 'background:#fffbeb;color:#92400e;font-weight:700' : ''}">✈️ Выезд ${(c.awayLogistics?.unplannedCount || 0) ? `(${c.awayLogistics.unplannedCount})` : ''}</button>
     <button data-t="stats" class="${CT === 'stats' ? 'on' : ''}">📊 Статистика</button>
     <button data-t="squad" class="${CT === 'squad' ? 'on' : ''}">Состав и заявка (${c.squad.length}/${c.squadMax} · ${(c.roster || c.squad).length})</button>
     ${famTeams.length ? `<button data-t="family" class="${CT === 'family' ? 'on' : ''}">🔄 Перевод</button>` : ''}
