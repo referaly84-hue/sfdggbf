@@ -8121,8 +8121,8 @@ async function pgClub(app) {
     <button data-t="foreign" class="${CT === 'foreign' ? 'on' : ''}" style="${c.foreignOffers?.length ? 'background:#dcfce7;color:#166534;font-weight:700' : ''}">🌍 Зарубежные предложения ${c.foreignOffers?.length ? `<span style="background:#dc2626;color:#fff;border-radius:10px;padding:2px 7px;font-size:11px;margin-left:4px">${c.foreignOffers.length}</span>` : ''}</button>
     <button data-t="friendly" class="${CT === 'friendly' ? 'on' : ''}">Товарищеские ${(c.friendly?.incoming?.length || 0) ? `(${c.friendly.incoming.length})` : ''}</button>
     <button data-t="transfers" class="${CT === 'transfers' ? 'on' : ''}">Трансферы ${((c.incomingTransfers?.length || 0) + (c.outgoingTransfers?.length || 0)) ? `(${c.incomingTransfers.length + c.outgoingTransfers.length})` : ''}</button>
-    <button data-t="sponsors" class="${CT === 'sponsors' ? 'on' : ''}">💰 Спонсоры</button>
     <button data-t="fines" class="${CT === 'fines' ? 'on' : ''}">⚖️ КДК и Фэйр-плэй${(c.finesSummary?.finesCount || 0) > 0 ? ` (${c.finesSummary.finesCount})` : ''}</button>
+    <button data-t="sponsors" class="${CT === 'sponsors' ? 'on' : ''}">💰 Спонсоры</button>
     <button data-t="finances" class="${CT === 'finances' ? 'on' : ''}">🏦 VLF Банк</button>
   </div>
   <div id="cb"></div>`;
