@@ -1068,6 +1068,7 @@ async function renderAdminStadiumsTab(ab: HTMLElement, ov: any, onRefreshAdmin: 
   };
 
   ab.innerHTML = `
+    <div id="adm_stadiums_season_tickets_host" style="margin-bottom:14px"></div>
     <div class="panel">
       <div class="row sp" style="flex-wrap:wrap;gap:10px;margin-bottom:12px">
         <div>
@@ -1092,6 +1093,23 @@ async function renderAdminStadiumsTab(ab: HTMLElement, ov: any, onRefreshAdmin: 
   `;
 
   drawAdminTable();
+
+  const stAdmHost = ab.querySelector("#adm_stadiums_season_tickets_host") as HTMLElement | null;
+  if (stAdmHost) {
+    (async () => {
+      for (let i = 0; i < 60; i++) {
+        if ((window as any).__RPL_STADIUM_ACT__?.renderAdminSeasonTicketsPanel) {
+          if (stAdmHost.isConnected) {
+            (window as any).__RPL_STADIUM_ACT__.renderAdminSeasonTicketsPanel(stAdmHost, {
+              onEvaluated: () => onRefreshAdmin(),
+            });
+          }
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    })();
+  }
 
   ab.querySelector("#adm_stad_add")?.addEventListener("click", () => {
     openAdminStadiumEditorModal(null, allTeams, () => onRefreshAdmin());

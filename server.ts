@@ -16874,9 +16874,10 @@ ${refInfo()}
     const outHText = Array.isArray(sa.homeOutreachLabels) && sa.homeOutreachLabels.length ? sa.homeOutreachLabels.join(", ") : "";
     const outAText = Array.isArray(sa.awayOutreachLabels) && sa.awayOutreachLabels.length ? sa.awayOutreachLabels.join(", ") : "";
 
+    const expectedPassTurnout = Number(sa.seasonPassExpectedAttendees || Math.round(Number(sa.seasonPassHolders || 0) * 0.91));
     const stNote =
       Number(sa.seasonPassHolders || 0) > 0
-        ? `\n- Абонементы: на домашнем секторе гарантированно присутствуют все ${Number(sa.seasonPassHolders).toLocaleString("ru-RU")} владельцев сезонных абонементов (они приходят на все домашние матчи, а билеты на матч для них бесплатные — 0 ₽; поэтому итоговая посещаемость не может быть меньше числа владельцев абонементов + гостевые болельщики).`
+        ? `\n- Абонементы: у клуба ${Number(sa.seasonPassHolders).toLocaleString("ru-RU")} владельцев сезонных абонементов; обычно на домашний матч приходят 88–95% из них (на эту игру ожидается ~${expectedPassTurnout.toLocaleString("ru-RU")} чел., кто-то болеет/занят или пропускает не самый яркий матч), билеты для них бесплатные — 0 ₽. Итоговая посещаемость должна быть не ниже пришедших по абонементам + гостевой сектор.`
         : "";
 
     u += `4.2. СТАДИОН, БИЛЕТЫ, ПРЕДМАТЧЕВОЕ ШОУ И ТРИБУНЫ:
@@ -31218,6 +31219,7 @@ app.get("/api/admin/overview", admin, async (req, res) => {
     pendingTransferRequestsCount: (db.transferRequests || []).filter((r) => r.status === "pending").length,
     pendingCoachRequestsCount: (db.coachRequests || []).filter((r) => r.status === "pending").length,
     pendingFriendlyCount: (db.friendlyRequests || []).filter((r) => r.status === "pending" && r.date >= todayMsk()).length,
+    pendingSeasonTicketsCount: Object.values(db.clubSeasonTickets || {}).filter((c: any) => c && String(c.season || "") === String(S()) && c.launched && (c.status === "pending" || !c.status && !(Number(c.soldCount || 0) > 0))).length,
     adErrorsCount: Array.isArray(db.adErrorLogs) ? db.adErrorLogs.length : 0,
     transfers: (db.transfers || []).filter((t) => t.status === "pending").map((t) => ({
       ...t,

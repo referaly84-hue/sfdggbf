@@ -17,6 +17,10 @@ declare global {
       renderMatchdaySummaryStrip: (matchData: any) => string;
       renderPeoplesRatingPage: (container: HTMLElement) => Promise<void>;
       renderPeoplesRatingPanel: (container: HTMLElement) => Promise<void>;
+      renderAdminSeasonTicketsPanel: (
+        host: HTMLElement,
+        opts?: { compact?: boolean; onEvaluated?: (res: any) => void }
+      ) => Promise<void>;
       fetchTeamRatingBadge: (teamId: string) => Promise<any>;
     };
   }
@@ -267,6 +271,7 @@ function computeClientKnownParams(hub: any, fxItem: any, draft: any) {
 
   const homeBaseOrgCostRub = Number(f.homeBaseOrgCostRub || getClientBaseOrgCostRub(comp, capacity));
   const seasonPassHolders = Number(f.seasonPassHolders || 0);
+  const seasonPassAttendees = Number(f.seasonPassAttendees || 0);
 
   const shows = hub?.catalog?.shows || [];
   const outreach = hub?.catalog?.outreach || [];
@@ -326,6 +331,7 @@ function computeClientKnownParams(hub: any, fxItem: any, draft: any) {
     priceLabel,
     rubPerEur,
     seasonPassHolders,
+    seasonPassAttendees,
     homeBaseOrgCostRub,
     showCostRub,
     homeOutCost,
@@ -1242,7 +1248,7 @@ async function renderClubStadiumTab(
             </div>
             <div class="sa-stat-row"><span>Домашние трибуны (${100 - est.effAwayPct}%)</span><b class="sa-num">${saNum(est.homeQuotaSeats)} мест</b></div>
             <div class="sa-stat-row"><span>Гостевая квота (${est.effAwayPct}%)</span><b class="sa-num">${saNum(est.awayQuotaSeats)} мест</b></div>
-            ${est.seasonPassHolders > 0 ? `<div class="sa-stat-row"><span>Абонементы на этом матче</span><b class="sa-num" style="color:#15803d">${saNum(est.seasonPassHolders)} чел. (билет бесплатный, 0 ₽)</b></div>` : ""}
+            ${est.seasonPassHolders > 0 ? `<div class="sa-stat-row"><span>Абонементы на этом матче</span><b class="sa-num" style="color:#15803d">${est.seasonPassAttendees > 0 ? `~${saNum(est.seasonPassAttendees)} из ` : ""}${saNum(est.seasonPassHolders)} чел. (88–95%, билет 0 ₽)</b></div>` : ""}
             <div class="sa-stat-row"><span>Цена разового билета</span><b class="sa-num">${saRub(est.price)} <span class="muted small">(≈ ${priceEurText} €)</span></b></div>
             <div class="sa-stat-row"><span>Базовая организация матча (охрана, арена, коммуналка)</span><b class="sa-num" style="color:#b91c1c">−${saRub(est.homeBaseOrgCostRub)}</b></div>
             <div class="sa-stat-row"><span>Предматчевое шоу (${est.actCount})</span><b class="sa-num" style="${est.showCostRub > 0 ? "color:#b91c1c" : ""}">${est.showCostRub > 0 ? `−${saRub(est.showCostRub)}` : "0 ₽"}</b></div>
@@ -1533,7 +1539,7 @@ async function renderClubStadiumTab(
           <div style="font-size:11px;letter-spacing:.4px;color:#f0c419;font-weight:700">Стадион, билеты (₽ / €), абонементы и предматчевое шоу</div>
           <h2 style="margin:4px 0 6px;color:#fff;font-size:20px;text-wrap:balance">${saEsc(hub.teamName)} · Билеты, абонементы и экономика арены</h2>
           <div style="font-size:12.5px;color:#d6e8dc;line-height:1.45;max-width:690px">
-            Клуб сам задаёт цену билетов на каждый матч (от 1 ₽ / 1 € до 100 000 ₽) и настраивает сезонные абонементы 1 раз за сезон до первого матча РПЛ. Владельцы абонементов ходят на все домашние матчи бесплатно (0 ₽).
+            Клуб сам задаёт цену билетов на каждый матч (от 1 ₽ / 1 € до 100 000 ₽) и настраивает сезонные абонементы 1 раз за сезон до первого матча РПЛ. Обычно на домашние игры приходят 88–95% владельцев абонементов — билеты для них бесплатные (0 ₽).
           </div>
           <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <a href="#/peoples-rating" class="btn sm" style="background:#f0c419;color:#0d2f21;font-weight:800;text-decoration:none;white-space:nowrap">Открыть Народный рейтинг (вне поля)</a>
@@ -1548,8 +1554,8 @@ async function renderClubStadiumTab(
           </div>
           <div class="sa-kpi">
             <div class="sa-kpi-l">Абонементы</div>
-            <div class="sa-kpi-v" style="color:${stState?.launched ? "#86efac" : stState?.rplWindowClosed ? "#fca5a5" : "#fff"}">${stState?.launched ? saNum(stState.campaign?.soldCount) : stState?.rplWindowClosed ? "Закрыто" : "Открыты"}</div>
-            <div class="small" style="color:#b8d4c3">${stState?.launched ? "1 раз · билет 0 ₽" : stState?.rplWindowClosed ? "Сезон РПЛ стартовал" : "До 1-го матча РПЛ"}</div>
+            <div class="sa-kpi-v" style="color:${stState?.launched ? (stState?.evaluated ? "#86efac" : "#fde68a") : stState?.rplWindowClosed ? "#fca5a5" : "#fff"}">${stState?.launched ? (stState?.evaluated ? saNum(stState.campaign?.soldCount) : "На проверке") : stState?.rplWindowClosed ? "Закрыто" : "Открыты"}</div>
+            <div class="small" style="color:#b8d4c3">${stState?.launched ? (stState?.evaluated ? "1 раз · билет 0 ₽" : "Ждём проверки админа") : stState?.rplWindowClosed ? "Сезон РПЛ стартовал" : "До 1-го матча РПЛ"}</div>
           </div>
         </div>
       </div>
@@ -1627,13 +1633,53 @@ async function renderClubStadiumTab(
 
     if (stState.launched && stState.campaign) {
       const c = stState.campaign;
-      const fillPct = c.maxQuotaSeats > 0 ? Math.round((c.soldCount / c.maxQuotaSeats) * 100) : 0;
+      const isPending =
+        stState.status === "pending" ||
+        c.status === "pending" ||
+        (!c.evaluatedAt && Number(c.soldCount || 0) <= 0 && c.status !== "evaluated");
       const perMatchRub = c.homeLeagueMatchesCount > 0 ? Math.round(c.priceRub / c.homeLeagueMatchesCount) : c.priceRub;
+
+      if (isPending) {
+        host.innerHTML = `
+          <div class="sa-section" style="border-color:#fcd34d;background:#fffbeb">
+            <div class="sa-sec-hdr">
+              <span style="color:#92400e">🎫 Сезонные абонементы (${saEsc(c.season)}) — заявка подана <span class="small" style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d;padding:2px 8px;border-radius:6px;font-weight:700;margin-left:4px">⏳ Ожидает проверки админа</span></span>
+              <span class="small" style="color:#92400e;font-weight:700">1 раз за сезон</span>
+            </div>
+            <div class="sa-pillar-grid">
+              <div class="sa-pillar-box">
+                <div class="small muted">Заявленная цена</div>
+                <div class="sa-num" style="font-size:18px;font-weight:800;color:var(--deep);margin-top:2px">${saRub(c.priceRub)} <span class="small muted">(≈ ${saRub(perMatchRub)}/матч)</span></div>
+              </div>
+              <div class="sa-pillar-box">
+                <div class="small muted">Выделенная квота</div>
+                <div class="sa-num" style="font-size:18px;font-weight:800;color:var(--deep);margin-top:2px">${c.quotaPct}% <span class="small muted">(${saNum(c.maxQuotaSeats)} мест)</span></div>
+              </div>
+              <div class="sa-pillar-box">
+                <div class="small muted">Матчи по карте</div>
+                <div class="sa-num" style="font-size:14px;font-weight:800;color:#15803d;margin-top:4px">${c.homeLeagueMatchesCount} игр лиги${c.includeCup ? " + Кубок" : ""}</div>
+                <div class="small muted">Билеты 0 ₽ · явка 88–95%</div>
+              </div>
+              <div class="sa-pillar-box">
+                <div class="small muted">Подсчёт покупателей</div>
+                <div class="sa-num" style="font-size:14px;font-weight:800;color:#b45309;margin-top:4px">Перед 1-м туром</div>
+                <div class="small muted">После проверки ИИ</div>
+              </div>
+            </div>
+            <div class="sa-rule-box" style="margin-top:10px;background:#fff;border-color:#fde68a;color:#78350f">
+              ${saEsc(c.demandSummary || "Заявка принята. Перед 1-м туром администратор нажмёт «Проверить абонементы», и ИИ сразу посчитает количество проданных абонементов на весь сезон и зачислит выручку в бюджет клуба.")}
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      const fillPct = c.maxQuotaSeats > 0 ? Math.round((c.soldCount / c.maxQuotaSeats) * 100) : 0;
       const isAi = c.evalSource === "ai";
       host.innerHTML = `
         <div class="sa-section">
           <div class="sa-sec-hdr">
-            <span>🎫 Сезонные абонементы (${saEsc(c.season)}) — настроены на весь сезон ${isAi ? `<span class="small" style="background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;padding:2px 7px;border-radius:6px;font-weight:700;margin-left:4px">🧠 Подсчитано нейросетью</span>` : ""}</span>
+            <span>🎫 Сезонные абонементы (${saEsc(c.season)}) — подсчитаны на весь сезон ${isAi ? `<span class="small" style="background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;padding:2px 7px;border-radius:6px;font-weight:700;margin-left:4px">🧠 Подсчитано ИИ</span>` : ""}</span>
             <span class="small sa-num" style="color:#15803d;font-weight:700">+${saRub(c.grossRevenueRub)} (${saEur(c.grossRevenueEur)})</span>
           </div>
           <div class="sa-pillar-grid">
@@ -1647,7 +1693,7 @@ async function renderClubStadiumTab(
             </div>
             <div class="sa-pillar-box">
               <div class="small muted">Посещение и билеты</div>
-              <div class="sa-num" style="font-size:14px;font-weight:800;color:#15803d;margin-top:4px">Все домашние матчи · 0 ₽</div>
+              <div class="sa-num" style="font-size:14px;font-weight:800;color:#15803d;margin-top:4px">88–95% явка · 0 ₽</div>
               <div class="small muted">${c.homeLeagueMatchesCount} игр лиги${c.includeCup ? " + Кубок" : ""}</div>
             </div>
             <div class="sa-pillar-box">
@@ -1658,7 +1704,7 @@ async function renderClubStadiumTab(
           <div class="sa-rule-box" style="margin-top:10px;background:#f0fdf4;border-color:#86efac;color:#14532d">
             <div>${saEsc(c.demandSummary)}</div>
             ${c.audienceNote ? `<div class="small" style="margin-top:4px;color:#166534;font-weight:600">${saEsc(c.audienceNote)}</div>` : ""}
-            <div class="small" style="margin-top:4px;color:#166534">Настроить сезонный абонемент можно 1 раз за сезон до старта РПЛ. Все владельцы карт приходят на домашние матчи, и разовые билеты для них бесплатные (0 ₽).</div>
+            <div class="small" style="margin-top:4px;color:#166534">Число владельцев зафиксировано на весь сезон (настройка 1 раз до старта РПЛ). На домашние матчи приходят 88–95% владельцев карт, билеты для них бесплатные (0 ₽).</div>
           </div>
         </div>
       `;
@@ -1698,7 +1744,7 @@ async function renderClubStadiumTab(
           <span class="small muted sa-num">Ориентир: ${saRub(fairPassAnchor)} (≈ ${saEur(Math.round(fairPassAnchor / rubPerEurSt))})</span>
         </div>
         <div class="sa-rule-box" style="margin-top:0;margin-bottom:12px;background:#eff6ff;border-color:#93c5fd;color:#1e3a8a">
-          <b>Правила абонементов:</b> настроить можно <b>только 1 раз за сезон</b> и строго <b>до первого матча РПЛ</b> (${firstRplInfo}). После запуска <b>нейросеть посчитает</b>, сколько болельщиков купили абонемент — они будут приходить на все домашние матчи, а билеты на игры для них будут <b>бесплатными (0 ₽)</b>.
+          <b>Правила абонементов:</b> настроить можно <b>только 1 раз за сезон</b> и строго <b>до первого матча РПЛ</b> (${firstRplInfo}). Перед 1-м туром администратор проверит поданные абонементы, и <b>ИИ сразу посчитает</b> число покупателей на весь сезон — обычно на домашние матчи приходят <b>88–95% владельцев</b> (кто-то может заболеть, иметь дела или пропустить неяркий матч), а билеты на игры для них <b>бесплатные (0 ₽)</b>.
         </div>
         <div class="sa-grid-2" style="align-items:start">
           <div style="display:flex;flex-direction:column;gap:10px">
@@ -1739,8 +1785,8 @@ async function renderClubStadiumTab(
             <div class="sa-stat-row"><span>Удельная цена 1 матча по карте</span><b class="sa-num">${saRub(perMatchEqRub)}</b></div>
             <div class="sa-stat-row"><span>Разовый билет владельцу абонемента</span><b class="sa-num" style="color:#15803d">Бесплатно (0 ₽)</b></div>
             <div class="sa-stat-row"><span>Базовая организация 1 матча арены</span><b class="sa-num" style="color:#b91c1c">−${saRub(stState.baseOrgPerMatchRub)}</b></div>
-            ${stRatio <= 0.16 ? `<div class="small" style="color:#991b1b;font-weight:700">По символической цене квоту выкупят мгновенно, но выручка не покроет расходы матчей.</div>` : stRatio >= 4.0 ? `<div class="small" style="color:#92400e;font-weight:700">Завышенная цена отпугнёт фанатов — купят считанные единицы.</div>` : `<div class="small muted">Выручка сразу поступит на счёт клуба, а владельцы карт обеспечат бесплатную базу посещаемости на всех домашних играх.</div>`}
-            <button type="button" class="btn" id="st_launch_btn" style="width:100%;margin-top:4px;padding:9px 12px;font-weight:700">🚀 Настроить абонементы (нейросеть посчитает продажи)</button>
+            ${stRatio <= 0.16 ? `<div class="small" style="color:#991b1b;font-weight:700">По символической цене квоту выкупят мгновенно, но выручка не покроет расходы матчей.</div>` : stRatio >= 4.0 ? `<div class="small" style="color:#92400e;font-weight:700">Завышенная цена отпугнёт фанатов — купят считанные единицы.</div>` : `<div class="small muted">После проверки администратором перед 1-м туром ИИ посчитает продажи на весь сезон и сразу зачислит выручку на счёт клуба.</div>`}
+            <button type="button" class="btn" id="st_launch_btn" style="width:100%;margin-top:4px;padding:9px 12px;font-weight:700">🎫 Подать настройки абонементов на сезон</button>
           </div>
         </div>
       </div>
@@ -1781,7 +1827,7 @@ async function renderClubStadiumTab(
       if (launchBtn.disabled) return;
       const origText = launchBtn.textContent || "";
       launchBtn.disabled = true;
-      launchBtn.textContent = "🧠 Нейросеть оценивает спрос и считает продажи…";
+      launchBtn.textContent = "⏳ Отправка заявки на сезон…";
       try {
         const res = await act(
           () =>
@@ -1791,7 +1837,7 @@ async function renderClubStadiumTab(
               quotaPct: ST_DRAFT.quotaPct,
               includeCup: ST_DRAFT.includeCup,
             }),
-          "Сезонные абонементы настроены! Средства зачислены на счёт клуба."
+          "Заявка на абонементы подана! Перед 1-м туром админ проверит заявки, и ИИ посчитает продажи."
         );
         if (res?.hub) {
           clubData.stadiumMatchday = res.hub;
@@ -2122,11 +2168,153 @@ async function fetchTeamRatingBadge(teamId: string) {
   }
 }
 
+async function renderAdminSeasonTicketsPanel(
+  host: HTMLElement,
+  opts?: { compact?: boolean; onEvaluated?: (res: any) => void }
+) {
+  if (!host || !host.isConnected) return;
+  ensureStadiumActStyles();
+  const { api, act } = getAppBridge();
+  if (!api) return;
+
+  host.innerHTML = `<div class="panel"><div class="small muted">Загрузка заявок на сезонные абонементы…</div></div>`;
+
+  let data: any;
+  try {
+    data = await api("/admin/stadium/season-tickets");
+  } catch (err: any) {
+    host.innerHTML = `<div class="panel warn">Не удалось загрузить заявки на абонементы: ${saEsc(err?.message || err)}</div>`;
+    return;
+  }
+  if (!host.isConnected) return;
+
+  const items: any[] = data?.items || [];
+  const pendingCount = Number(data?.pendingCount || 0);
+  const evaluatedCount = Number(data?.evaluatedCount || 0);
+  const totalSubmitted = Number(data?.totalSubmitted || 0);
+
+  if (opts?.compact && totalSubmitted === 0 && data?.rplWindowClosed) {
+    host.innerHTML = "";
+    return;
+  }
+
+  host.innerHTML = `
+    <div class="panel" style="border-color:${pendingCount > 0 ? "#f59e0b" : "#cce0d2"};background:${pendingCount > 0 ? "#fffbeb" : "#fff"}">
+      <div class="row sp" style="gap:12px;flex-wrap:wrap;align-items:center">
+        <div style="flex:1;min-width:240px">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <h3 style="margin:0;font-size:16px">🎫 Проверка сезонных абонементов (${saEsc(data?.season || "")})</h3>
+            ${pendingCount > 0
+              ? `<span class="tag" style="background:#fef3c7;color:#92400e;border-color:#f59e0b;font-weight:700">Ожидают проверки: ${pendingCount}</span>`
+              : evaluatedCount > 0
+                ? `<span class="tag" style="background:#dcfce7;color:#166534;border-color:#86efac;font-weight:700">Все проверены (${evaluatedCount})</span>`
+                : `<span class="tag" style="background:#f1f5f9;color:#475569">Заявок пока нет</span>`}
+          </div>
+          <div class="small muted" style="margin-top:4px;line-height:1.45">
+            Клубы настраивают абонементы 1 раз до старта РПЛ. Нажмите «Проверить абонементы», чтобы ИИ сразу один раз посчитал количество покупателей для всех поданных клубов на весь сезон и зачислил выручку (дальше на матчи ходят 88–95% владельцев с бесплатным билетом 0 ₽).
+          </div>
+        </div>
+        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+          ${pendingCount > 0 ? `
+            <button type="button" class="btn" id="adm_st_evaluate_btn" style="background:#0d7b51;color:#fff;font-weight:800;white-space:nowrap">
+              🧠 Проверить абонементы (${pendingCount})
+            </button>
+          ` : `
+            <button type="button" class="btn alt sm" id="adm_st_refresh_btn" style="white-space:nowrap">🔄 Обновить</button>
+          `}
+        </div>
+      </div>
+
+      ${items.length ? `
+        <div class="wrap" style="margin-top:12px">
+          <table>
+            <thead>
+              <tr>
+                <th class="l">Клуб</th>
+                <th class="l">Лига / Арена</th>
+                <th>Цена</th>
+                <th>Квота</th>
+                <th class="l">Статус / Продано на сезон</th>
+                <th>Выручка</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${items.map((it) => `
+                <tr>
+                  <td class="l">
+                    <div class="t-cell">
+                      ${it.teamLogo ? `<img class="t-logo" src="${saEsc(it.teamLogo)}" alt=""/>` : ""}
+                      <b>${saEsc(it.teamName)}</b>
+                    </div>
+                  </td>
+                  <td class="l">
+                    <div class="small" style="font-weight:700">${saEsc(it.compName)}</div>
+                    <div class="small muted">${saEsc(it.stadiumName)}</div>
+                  </td>
+                  <td class="sa-num">
+                    <b>${saRub(it.priceRub)}</b>
+                    <div class="small muted">${it.includeCup ? "+ Кубок" : "Без Кубка"}</div>
+                  </td>
+                  <td class="sa-num">${it.quotaPct}% <span class="small muted">(${saNum(it.maxQuotaSeats)})</span></td>
+                  <td class="l">
+                    ${it.isEvaluated
+                      ? `<div class="sa-num" style="font-weight:800;color:#15803d">${it.evalSource === "ai" ? "🧠 ИИ" : "📊 Расчёт"}: ${saNum(it.soldCount)} / ${saNum(it.maxQuotaSeats)} шт.</div>
+                         ${it.demandSummary ? `<div class="small muted" style="max-width:340px;white-space:normal;line-height:1.35">${saEsc(it.demandSummary)}</div>` : ""}`
+                      : `<span class="tag" style="background:#fef3c7;color:#92400e;border-color:#fcd34d;font-weight:700">⏳ На проверке (не посчитано)</span>`}
+                  </td>
+                  <td class="sa-num">
+                    ${it.isEvaluated
+                      ? `<b style="color:#15803d">+${saRub(it.grossRevenueRub)}</b><div class="small muted">+${saEur(it.grossRevenueEur)}</div>`
+                      : `<span class="muted small">—</span>`}
+                  </td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      ` : ""}
+    </div>
+  `;
+
+  host.querySelector("#adm_st_refresh_btn")?.addEventListener("click", () => {
+    renderAdminSeasonTicketsPanel(host, opts);
+  });
+
+  const evalBtn = host.querySelector("#adm_st_evaluate_btn") as HTMLButtonElement | null;
+  evalBtn?.addEventListener("click", async () => {
+    if (evalBtn.disabled) return;
+    const origTxt = evalBtn.textContent || "";
+    evalBtn.disabled = true;
+    evalBtn.textContent = "🧠 ИИ считает продажи по клубам…";
+    try {
+      const res = await act(
+        () => api("/admin/stadium/season-tickets/evaluate", { season: data?.season }),
+        (r: any) =>
+          r?.evaluatedNowCount > 0
+            ? `Абонементы проверены! ИИ подсчитал продажи у ${r.evaluatedNowCount} кл., средства зачислены.`
+            : "Нет заявок в ожидании проверки"
+      );
+      if (res) {
+        await renderAdminSeasonTicketsPanel(host, opts);
+        if (typeof opts?.onEvaluated === "function") {
+          opts.onEvaluated(res);
+        }
+      }
+    } finally {
+      if (evalBtn.isConnected) {
+        evalBtn.disabled = false;
+        evalBtn.textContent = origTxt;
+      }
+    }
+  });
+}
+
 window.__RPL_STADIUM_ACT__ = {
   renderClubStadiumTab,
   renderClubCommunityTab,
   renderMatchdaySummaryStrip,
   renderPeoplesRatingPage,
   renderPeoplesRatingPanel,
+  renderAdminSeasonTicketsPanel,
   fetchTeamRatingBadge,
 };

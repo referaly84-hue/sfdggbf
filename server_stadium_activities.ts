@@ -205,9 +205,11 @@ export interface SeasonTicketCampaignRecord {
   demandSummary: string;
   audienceNote?: string;
   evalSource?: "ai" | "fallback";
+  status?: "pending" | "evaluated";
   freeMatchTickets?: boolean;
   launched: boolean;
   launchedAt: string;
+  evaluatedAt?: string;
 }
 
 export interface MatchdayAttendanceForecast {
@@ -1257,6 +1259,13 @@ export function getTeamHomeScheduleCounts(ctx: StadiumActivitiesServerContext, t
   };
 }
 
+export function isSeasonTicketEvaluated(campaign: SeasonTicketCampaignRecord | null | undefined): boolean {
+  if (!campaign || !campaign.launched) return false;
+  if (campaign.status === "pending") return false;
+  if (campaign.status === "evaluated") return true;
+  return Number(campaign.soldCount || 0) > 0;
+}
+
 export function getClubSeasonTicketCampaign(
   ctx: StadiumActivitiesServerContext,
   teamId: string,
@@ -1271,7 +1280,7 @@ export function getClubSeasonTicketCampaign(
 }
 
 export function doesSeasonTicketCoverFixture(campaign: SeasonTicketCampaignRecord | null, f: any, isFinal: boolean): boolean {
-  if (!campaign || !campaign.launched || campaign.soldCount <= 0 || !f) return false;
+  if (!isSeasonTicketEvaluated(campaign) || !campaign || campaign.soldCount <= 0 || !f) return false;
   if (f.home !== campaign.teamId) return false;
   if (f.neutralField || isFinal) return false;
   if (f.season && String(f.season) !== String(campaign.season)) return false;
@@ -1344,6 +1353,8 @@ export function getClubSeasonTicketState(ctx: StadiumActivitiesServerContext, te
   const baseOrgPerMatchRub = getBaseMatchOrgCostRub(sched.comp, sched.comp, capacity);
   const activeCampaign = getClubSeasonTicketCampaign(ctx, teamId, sched.season);
   const rplWin = getRplSeasonWindowInfo(ctx, sched.season);
+  const evaluated = isSeasonTicketEvaluated(activeCampaign);
+  const status: "open" | "pending" | "evaluated" = activeCampaign ? (evaluated ? "evaluated" : "pending") : "open";
 
   return {
     teamId,
@@ -1359,6 +1370,8 @@ export function getClubSeasonTicketState(ctx: StadiumActivitiesServerContext, te
     fairPassAnchorRub,
     baseOrgPerMatchRub,
     launched: !!activeCampaign,
+    evaluated,
+    status,
     canLaunch: !activeCampaign && !rplWin.rplWindowClosed,
     rplWindowClosed: rplWin.rplWindowClosed,
     rplWindowReason: rplWin.reason,
@@ -1371,10 +1384,60 @@ export function getClubSeasonTicketState(ctx: StadiumActivitiesServerContext, te
   };
 }
 
+export function getAdminSeasonTicketsOverview(ctx: StadiumActivitiesServerContext, season?: string) {
+  const db = ctx.getDb();
+  ensureStadiumActivitiesDb(db);
+  const curSeason = String(season || ctx.S());
+  const rplWin = getRplSeasonWindowInfo(ctx, curSeason);
+
+  const items = (Object.values(db.clubSeasonTickets || {}) as SeasonTicketCampaignRecord[])
+    .filter((c) => c && c.launched && String(c.season || "") === curSeason)
+    .map((c) => {
+      const tObj = ctx.team(c.teamId);
+      const stObj = tObj ? ctx.findStadiumForTeam(tObj) : null;
+      const evaluated = isSeasonTicketEvaluated(c);
+      const itemStatus: "pending" | "evaluated" = evaluated ? "evaluated" : "pending";
+      return {
+        ...c,
+        status: itemStatus,
+        isEvaluated: evaluated,
+        teamName: tObj?.name || c.teamId,
+        teamLogo: ctx.teamLogo(c.teamId),
+        compName: ctx.compName(c.comp || tObj?.comp || "rpl"),
+        stadiumName: stObj?.name || tObj?.stadium || "Домашняя арена",
+      };
+    })
+    .sort((a, b) => {
+      if (a.isEvaluated !== b.isEvaluated) return a.isEvaluated ? 1 : -1;
+      if (b.soldCount !== a.soldCount) return b.soldCount - a.soldCount;
+      return String(a.teamName).localeCompare(String(b.teamName), "ru");
+    });
+
+  const pendingCount = items.filter((x) => !x.isEvaluated).length;
+  const evaluatedCount = items.filter((x) => x.isEvaluated).length;
+  const totalSoldCount = items.reduce((s, x) => s + (x.isEvaluated ? Number(x.soldCount || 0) : 0), 0);
+  const totalGrossRevenueRub = items.reduce((s, x) => s + (x.isEvaluated ? Number(x.grossRevenueRub || 0) : 0), 0);
+
+  return {
+    season: curSeason,
+    pendingCount,
+    evaluatedCount,
+    totalSubmitted: items.length,
+    totalSoldCount,
+    totalGrossRevenueRub,
+    totalGrossRevenueEur: rubToEur(totalGrossRevenueRub),
+    rplWindowClosed: rplWin.rplWindowClosed,
+    firstRplMatchLabel: rplWin.firstRplLabel,
+    firstRplMatchDate: rplWin.firstRplDate,
+    firstRplMatchTime: rplWin.firstRplTime,
+    items,
+  };
+}
+
 export async function evaluateSeasonTicketDemand(
   ctx: StadiumActivitiesServerContext,
   teamId: string,
-  params: { priceRub: number; quotaPct: number; includeCup: boolean }
+  params: { priceRub: number; quotaPct: number; includeCup: boolean; fairPassAnchorRub?: number; homeLeagueMatchesCount?: number }
 ) {
   const state = getClubSeasonTicketState(ctx, teamId);
   if (!state) return null;
@@ -1382,8 +1445,9 @@ export async function evaluateSeasonTicketDemand(
   const st = ctx.findStadiumForTeam(teamObj);
   const quotaPct = clamp(Math.round(Number(params.quotaPct ?? 25)), 5, state.maxAllowedQuotaPct || 55);
   const maxQuotaSeats = Math.max(10, Math.round(state.homeQuotaSeats * (quotaPct / 100)));
+  const baseAnchor = Number(params.fairPassAnchorRub || state.fairPassAnchorRub || 15000);
   const cupBoostAnchor = params.includeCup && state.remainingHomeCupMatches > 0 ? 1.12 : 1.0;
-  const effectiveAnchor = Math.max(200, state.fairPassAnchorRub * cupBoostAnchor);
+  const effectiveAnchor = Math.max(200, baseAnchor * cupBoostAnchor);
   const priceRub = clamp(Math.round(Number(params.priceRub || effectiveAnchor)), 1, 500_000);
   const ratio = priceRub / effectiveAnchor;
 
@@ -1396,7 +1460,7 @@ export async function evaluateSeasonTicketDemand(
 
   let demandFactor = 1.0;
   let demandSummary = "";
-  let audienceNote = "Владельцы абонементов ходят на все домашние матчи бесплатно (0 ₽).";
+  let audienceNote = "Обычно на домашние матчи приходят 88–95% владельцев абонементов, билеты для них бесплатные (0 ₽).";
   let fallbackSoldCount = 1;
 
   if (ratio <= 0.15) {
@@ -1446,7 +1510,7 @@ export async function evaluateSeasonTicketDemand(
       const homeMatchesCnt = Math.max(1, state.remainingHomeLeagueMatches || state.totalHomeLeagueMatches);
 
       const sys =
-        "Ты коммерческий директор и аналитик посещаемости российского футбольного клуба. Твоя задача — реалистично рассчитать, сколько человек купили сезонный абонемент перед первым матчем РПЛ. Правила мира: абонемент настраивается 1 раз за сезон до старта РПЛ; те, кто купил абонемент, приходят на все домашние матчи клуба, а билеты на домашние игры для них бесплатные (0 ₽).";
+        "Ты коммерческий директор и аналитик посещаемости российского футбольного клуба. Твоя задача — реалистично рассчитать, сколько человек купили сезонный абонемент перед первым матчем РПЛ. Правила мира: абонемент настраивается 1 раз за сезон до старта РПЛ; те, кто купил абонемент, обычно приходят на домашние матчи с явкой 88–95% (кто-то может заболеть, не успеть по делам или пропустить не самый яркий матч), а билеты на домашние игры для них бесплатные (0 ₽).";
 
       const user = JSON.stringify({
         club: {
@@ -1481,7 +1545,7 @@ export async function evaluateSeasonTicketDemand(
           "Если цена ниже ориентира на 20–50%, спрос высокий (65–95% от квоты в зависимости от популярности клуба и Народного рейтинга).",
           "Если цена около рыночного ориентира, продаётся реалистичная доля квоты (35–75% с учётом города, рейтинга клуба, состава и включения Кубка).",
           "Если цена сильно завышена (в 2–4 раза выше ориентира), покупают мало (5–25% от квоты). При заградительной цене (в 5+ раз выше ориентира) покупают буквально единицы (1–6 чел.).",
-          "Владельцы абонементов приходят на все домашние матчи, билеты на каждый матч для них бесплатные (0 ₽).",
+          "Обычно на домашние матчи приходят 88–95% владельцев абонементов (часть может пропустить игру из-за болезни, срочных планов или невысокого интереса к конкретному сопернику), билеты на каждый матч для них бесплатные (0 ₽).",
         ],
         instruction:
           'Верни строго JSON: {"soldCount": целое от 1 до ' +
@@ -1694,10 +1758,20 @@ export function computePreMatchPlanCosts(
   };
 }
 
-function estimateSeasonPassTurnout(_ctx: StadiumActivitiesServerContext, _f: any, seasonPassHolders: number, _isMatchOfTour: boolean): number {
+function estimateSeasonPassTurnout(ctx: StadiumActivitiesServerContext, f: any, seasonPassHolders: number, isMatchOfTour: boolean): number {
   if (seasonPassHolders <= 0) return 0;
-  // Те, кто покупают абонемент, приходят на все домашние матчи клуба (билеты для них бесплатные)
-  return Math.max(0, Math.round(seasonPassHolders));
+  const db = ctx.getDb();
+  const dv = db?.derbies?.find(
+    (d: any) => (d.a === f.home && d.b === f.away) || (d.a === f.away && d.b === f.home)
+  );
+  const isDerby = !!(dv && !dv.principled);
+  const r = seededRandFromStr(`st_turnout:${f.id}:${f.home}`);
+  // Обычно приходят 88–95% владельцев (кто-то может заболеть, иметь срочные планы или пропустить рядовой матч)
+  const baseRate = isMatchOfTour || isDerby || ctx.isFinalMatch(f)
+    ? 0.92 + r * 0.03   // 92%–95% на топ-матчах / дерби
+    : 0.88 + r * 0.04;  // 88%–92% на рядовых матчах
+  const rate = clamp(baseRate, 0.88, 0.95);
+  return clamp(Math.round(seasonPassHolders * rate), 1, Math.round(seasonPassHolders));
 }
 
 export function previewMatchdayAttendance(
@@ -1966,6 +2040,10 @@ export function buildStadiumMatchImpact(ctx: StadiumActivitiesServerContext, f: 
     priceFairnessLabel: base.priceFairnessLabel,
     homeBaseOrgCostRub: base.homeBaseOrgCostRub,
     seasonPassHolders: base.seasonPassHolders,
+    seasonPassExpectedAttendees: Math.min(
+      base.homeQuotaSeats,
+      estimateSeasonPassTurnout(ctx, f, base.seasonPassHolders, base.isMatchOfTheTour)
+    ),
     awayBuyoutPct: base.awayBuyoutPct,
     awayBoughtSeats: base.awayBoughtSeats,
     awayResalePriceRub: base.awayResalePriceRub,
@@ -4017,7 +4095,7 @@ export function registerStadiumActivitiesRoutes(app: Express, ctx: StadiumActivi
     }
   });
 
-  // Launch Season Ticket ("Абонементы") campaign — strictly 1 time per season and BEFORE first RPL match
+  // Submit Season Ticket ("Абонементы") parameters — strictly 1 time per season and BEFORE first RPL match; AI evaluates total buyers once upon Admin check
   app.post("/api/club/stadium/season-tickets", ctx.needClub, async (req: any, res: Response) => {
     try {
       const b = req.body || {};
@@ -4029,7 +4107,7 @@ export function registerStadiumActivitiesRoutes(app: Express, ctx: StadiumActivi
       const stState = getClubSeasonTicketState(ctx, req.tid);
       if (!stState) return ctx.fail(res, "Не удалось определить параметры арены клуба", 400);
       if (stState.launched) {
-        return ctx.fail(res, `Сезонный абонемент можно настроить только 1 раз за сезон — кампания на сезон ${stState.season} уже запущена.`, 400);
+        return ctx.fail(res, `Сезонный абонемент можно настроить только 1 раз за сезон — заявка на сезон ${stState.season} уже подана.`, 400);
       }
       if (stState.rplWindowClosed) {
         return ctx.fail(
@@ -4045,13 +4123,10 @@ export function registerStadiumActivitiesRoutes(app: Express, ctx: StadiumActivi
       }
       const quotaPct = clamp(Math.round(Number(b.quotaPct ?? 25)), 5, stState.maxAllowedQuotaPct);
       const includeCup = b.includeCup === undefined ? true : !!b.includeCup;
-
-      const demand = await evaluateSeasonTicketDemand(ctx, req.tid, { priceRub, quotaPct, includeCup });
-      if (!demand) return ctx.fail(res, "Не удалось рассчитать спрос на абонементы", 400);
+      const maxQuotaSeats = Math.max(10, Math.round(stState.homeQuotaSeats * (quotaPct / 100)));
 
       const key = `${stState.season}:${req.tid}`;
       const nowIso = new Date().toISOString();
-      const gameDate = ctx.getCurrentGameDate ? ctx.getCurrentGameDate() : nowIso.slice(0, 10);
 
       const campaign: SeasonTicketCampaignRecord = {
         key,
@@ -4061,42 +4136,24 @@ export function registerStadiumActivitiesRoutes(app: Express, ctx: StadiumActivi
         capacity: stState.capacity,
         homeQuotaSeats: stState.homeQuotaSeats,
         quotaPct,
-        maxQuotaSeats: demand.maxQuotaSeats,
+        maxQuotaSeats,
         priceRub,
         fairPassAnchorRub: stState.fairPassAnchorRub,
         includeCup,
         homeLeagueMatchesCount: Math.max(1, stState.remainingHomeLeagueMatches || stState.totalHomeLeagueMatches),
-        soldCount: demand.soldCount,
-        grossRevenueRub: demand.grossRevenueRub,
-        grossRevenueEur: demand.grossRevenueEur,
-        demandSummary: demand.demandSummary,
-        audienceNote: demand.audienceNote,
-        evalSource: demand.evalSource,
+        soldCount: 0,
+        grossRevenueRub: 0,
+        grossRevenueEur: 0,
+        demandSummary:
+          "Заявка на сезонные абонементы принята. Перед 1-м туром администратор проверит абонементы, и нейросеть сразу посчитает число покупателей на весь сезон.",
+        audienceNote: "Ожидает проверки администратора (кнопка «Проверить абонементы»).",
+        status: "pending",
         freeMatchTickets: true,
         launched: true,
         launchedAt: nowIso,
       };
 
       db.clubSeasonTickets[key] = campaign;
-
-      const oldB = Math.round(Number(tObj.budget || 0));
-      const newB = oldB + campaign.grossRevenueEur;
-      tObj.budget = newB;
-
-      db.budgetHistory.push({
-        id: ctx.uid(),
-        teamId: tObj.id,
-        type: "stadium_season_tickets",
-        typeLabel: "Сезонные абонементы",
-        amount: campaign.grossRevenueEur,
-        oldBudget: oldB,
-        newBudget: newB,
-        description: `Сезонные абонементы (${demand.evalSource === "ai" ? "оценка нейросети" : "расчёт"}): продано ${fmtNumRu(campaign.soldCount)} шт. из квоты ${fmtNumRu(campaign.maxQuotaSeats)} (${quotaPct}%) по ${fmtRub(priceRub)} — всего ${fmtRub(campaign.grossRevenueRub)} (вход на домашние матчи для владельцев бесплатный)`,
-        date: gameDate,
-        timestamp: nowIso,
-        season: stState.season,
-      });
-
       ctx.save();
       res.json({
         ok: 1,
@@ -4104,7 +4161,119 @@ export function registerStadiumActivitiesRoutes(app: Express, ctx: StadiumActivi
         hub: getClubMatchdayHub(ctx, req.tid),
       });
     } catch (err: any) {
-      return ctx.fail(res, err?.message || "Ошибка запуска продажи абонементов", 500);
+      return ctx.fail(res, err?.message || "Ошибка подачи настроек абонементов", 500);
+    }
+  });
+
+  // Admin: list submitted season ticket campaigns for current season
+  app.get("/api/admin/stadium/season-tickets", ctx.admin, (req: any, res: Response) => {
+    try {
+      const season = req.query?.season ? String(req.query.season) : undefined;
+      res.json(getAdminSeasonTicketsOverview(ctx, season));
+    } catch (err: any) {
+      return ctx.fail(res, err?.message || "Ошибка загрузки заявок на абонементы", 500);
+    }
+  });
+
+  // Admin: verify & AI-evaluate all pending season ticket campaigns once for the whole season
+  app.post("/api/admin/stadium/season-tickets/evaluate", ctx.admin, async (req: any, res: Response) => {
+    try {
+      const db = ctx.getDb();
+      ensureStadiumActivitiesDb(db);
+      const b = req.body || {};
+      const curSeason = String(b.season || ctx.S());
+      const filterIds = Array.isArray(b.teamIds) && b.teamIds.length ? new Set(b.teamIds.map(String)) : null;
+
+      const pendingCampaigns = Object.values(db.clubSeasonTickets || {}).filter((c: any) => {
+        if (!c || !c.launched || String(c.season || "") !== curSeason) return false;
+        if (isSeasonTicketEvaluated(c)) return false;
+        if (filterIds && !filterIds.has(String(c.teamId))) return false;
+        return true;
+      }) as SeasonTicketCampaignRecord[];
+
+      const nowIso = new Date().toISOString();
+      const gameDate = ctx.getCurrentGameDate ? ctx.getCurrentGameDate() : nowIso.slice(0, 10);
+      const results: any[] = [];
+
+      for (const campaign of pendingCampaigns) {
+        const tObj = ctx.team(campaign.teamId);
+        if (!tObj) continue;
+
+        const demand = await evaluateSeasonTicketDemand(ctx, campaign.teamId, {
+          priceRub: campaign.priceRub,
+          quotaPct: campaign.quotaPct,
+          includeCup: campaign.includeCup,
+          fairPassAnchorRub: campaign.fairPassAnchorRub,
+          homeLeagueMatchesCount: campaign.homeLeagueMatchesCount,
+        });
+        if (!demand) continue;
+
+        campaign.status = "evaluated";
+        campaign.maxQuotaSeats = demand.maxQuotaSeats;
+        campaign.soldCount = demand.soldCount;
+        campaign.grossRevenueRub = demand.grossRevenueRub;
+        campaign.grossRevenueEur = demand.grossRevenueEur;
+        campaign.demandSummary = demand.demandSummary;
+        campaign.audienceNote = demand.audienceNote;
+        campaign.evalSource = demand.evalSource;
+        campaign.freeMatchTickets = true;
+        campaign.evaluatedAt = nowIso;
+
+        const oldB = Math.round(Number(tObj.budget || 0));
+        const newB = oldB + campaign.grossRevenueEur;
+        tObj.budget = newB;
+
+        db.budgetHistory.push({
+          id: ctx.uid(),
+          teamId: tObj.id,
+          type: "stadium_season_tickets",
+          typeLabel: "Сезонные абонементы",
+          amount: campaign.grossRevenueEur,
+          oldBudget: oldB,
+          newBudget: newB,
+          description: `Сезонные абонементы (${demand.evalSource === "ai" ? "подсчёт ИИ" : "расчёт"}): продано ${fmtNumRu(campaign.soldCount)} шт. из квоты ${fmtNumRu(campaign.maxQuotaSeats)} (${campaign.quotaPct}%) по ${fmtRub(campaign.priceRub)} — всего ${fmtRub(campaign.grossRevenueRub)} (вход на домашние матчи для владельцев бесплатный)`,
+          date: gameDate,
+          timestamp: nowIso,
+          season: curSeason,
+        });
+
+        db.clubNotifications.unshift({
+          id: ctx.uid(),
+          teamId: tObj.id,
+          type: "stadium_season_tickets",
+          title: "Итоги продаж сезонных абонементов",
+          message: `🎫 Администратор провёл проверку абонементов на сезон ${curSeason}. Продано: ${fmtNumRu(campaign.soldCount)} из ${fmtNumRu(campaign.maxQuotaSeats)} (${campaign.evalSource === "ai" ? "подсчитал ИИ" : "расчёт"}). На счёт клуба зачислено ${fmtRub(campaign.grossRevenueRub)} (${rubToEur(campaign.grossRevenueRub).toLocaleString("ru-RU")} €).`,
+          createdAt: Date.now(),
+          date: nowIso,
+          read: false,
+        });
+        if (db.clubNotifications.length > 500) db.clubNotifications.length = 500;
+
+        results.push({
+          teamId: tObj.id,
+          teamName: tObj.name,
+          soldCount: campaign.soldCount,
+          maxQuotaSeats: campaign.maxQuotaSeats,
+          grossRevenueRub: campaign.grossRevenueRub,
+          grossRevenueEur: campaign.grossRevenueEur,
+          evalSource: campaign.evalSource,
+          demandSummary: campaign.demandSummary,
+        });
+      }
+
+      if (results.length > 0) {
+        ctx.save();
+      }
+
+      res.json({
+        ok: 1,
+        season: curSeason,
+        evaluatedNowCount: results.length,
+        results,
+        overview: getAdminSeasonTicketsOverview(ctx, curSeason),
+      });
+    } catch (err: any) {
+      return ctx.fail(res, err?.message || "Ошибка проверки и подсчёта абонементов", 500);
     }
   });
 }

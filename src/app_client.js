@@ -14883,14 +14883,14 @@ async function pgAdmin(app) {
   const T = ov.teams;
   if (S.st && Array.isArray(T)) S.st.teams = T;
   const tabs = [
-    ['matches', 'Матчи'],
+    ['matches', `Матчи${ov.pendingSeasonTicketsCount ? ' (🎫 ' + ov.pendingSeasonTicketsCount + ')' : ''}`],
     ['draw', '🎲 Жеребьёвка'],
     ['referees', 'Судьи'],
     ['commentators', '🎙️ Комментаторы'],
     ['coaches', `Тренеры и штаб${ov.pendingCoachRequestsCount ? ' (' + ov.pendingCoachRequestsCount + ')' : ''}`],
     ['tournaments', 'Турниры'],
     ['clubs', 'Клубы и логотипы'],
-    ['stadiums', '🏟️ Стадионы'],
+    ['stadiums', `🏟️ Стадионы${ov.pendingSeasonTicketsCount ? ' (🎫 ' + ov.pendingSeasonTicketsCount + ')' : ''}`],
     ['participants', '👥 Участники'],
     ['bot_msg', '✉️ Рассылка в бот'],
     ['channels', '📡 Каналы'],
@@ -15058,6 +15058,7 @@ async function pgAdmin(app) {
         <button class="btn alt sm" id="btn_recalc_realtimes">🎲 Пересчитать реальные даты и часы (по МСК)</button>
       </div>
     </div>
+    <div id="adm_matches_season_tickets_host"></div>
     <div class="panel"><div class="row">${(S.st?.comps || []).filter(c => c.type !== 'abroad').map(c => `<button class="btn sm ${c.id === AF.comp ? '' : 'alt'}" data-c="${c.id}">${e(c.name)}</button>`).join('')}<select id="rsel" style="max-width:200px">${labels.map(l => `<option ${l === AF.round ? 'selected' : ''}>${e(l)}</option>`).join('')}</select>
     <button class="btn" id="runr">Запустить все матчи этого тура</button></div>
     ${list.length ? `<div class="row" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line);gap:8px;flex-wrap:wrap;align-items:center">
@@ -15081,6 +15082,21 @@ async function pgAdmin(app) {
     <div class="panel">${list.length ? list.map(f => `<div class="row sp" style="padding:6px 0;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:260px">${fxRow(f)}</div><div class="row"><button class="btn alt sm" data-mot="${f.id}" title="${f.isMatchOfTheTour ? (f.matchOfTheTourManual === true ? 'Сбросить ручное закрепление на автовыбор' : 'Выбран автоматически как Матч тура (нажмите, чтобы закрепить вручную)') : 'Назначить главным матчем этого тура'}" style="${f.isMatchOfTheTour ? 'background:#fefce8;color:#854d0e;border-color:#f59e0b;font-weight:700' : ''}">${f.isMatchOfTheTour ? (f.matchOfTheTourManual === true ? '⭐ Матч тура (ручн.)' : '⭐ Матч тура (авто)') : '☆ Матч тура'}</button><button class="btn alt sm" data-ed="${f.id}" title="Изменить дату и время этого матча">📅 Дата/время</button><button class="btn alt sm" data-edref="${f.id}" title="Изменить бригаду арбитров этого матча">⚖️ Судьи</button><button class="btn alt sm" data-norestr="${f.id}" title="${f.noRestrictions ? 'Вернуть стандартные ограничения на этот матч' : 'Снять все ограничения на этот матч (выезд, состав, лимит, дедлайн и др.)'}" style="${f.noRestrictions ? 'background:#ecfeff;color:#0e7490;border-color:#0891b2;font-weight:700' : ''}">${f.noRestrictions ? '🔓 Без огранич.' : '🔓 Снять огранич.'}</button><button class="btn alt sm" data-tech="${f.id}" title="Присудить техническое поражение команде (0:3 / 3:0)" style="color:#b91c1c;border-color:rgba(185,28,28,0.35)">🚫 ТП</button>${f.status === 'scheduled' ? `<button class="btn sm" data-run="${f.id}">Запуск</button><button class="btn alt sm" data-lu="${f.id}">Составы</button>` : ''}${['done', 'live', 'queued', 'generating'].includes(f.status) ? `<button class="btn alt sm" data-rs="${f.id}">Сбросить</button>` : ''}</div></div>`).join('') : '<div class="empty">Нет матчей. Создайте расписание сезона.</div>'}</div>`;
 
     ab.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { AF.comp = b.dataset.c; AF.round = ''; re(); });
+    const admStHost = $('#adm_matches_season_tickets_host');
+    if (admStHost) {
+      ensureStadiumAct().then(sa => {
+        if (admStHost.isConnected && sa?.renderAdminSeasonTicketsPanel) {
+          sa.renderAdminSeasonTicketsPanel(admStHost, {
+            compact: true,
+            onEvaluated: () => {
+              api('/admin/overview').then(freshOv => {
+                if (freshOv && Array.isArray(freshOv.teams) && S.st) S.st.teams = freshOv.teams;
+              }).catch(() => {});
+            }
+          });
+        }
+      }).catch(() => {});
+    }
     const rsel = $('#rsel');
     if (rsel) rsel.onchange = ev => { AF.round = ev.target.value; re(); };
     const isJuly = v => /^\d{4}-07-\d{2}$/.test(v || '');
