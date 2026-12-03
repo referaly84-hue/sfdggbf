@@ -498,6 +498,36 @@ async function renderClubCommunityTab(
     const out = COMM_DRAFT.lastOutcome;
     const outAct = out?.activity || null;
 
+    const tq = hub.taskQuota || {
+      maxPerDay: 5,
+      used: 0,
+      remainingTasks: 5,
+      limitReached: false,
+      resetAt: null,
+      remainingMs: 0,
+      longDone: false,
+      shortDone: false,
+      adsWatchedCount: 0,
+      adsRequiredPerTask: 2,
+      taskUnlocked: false,
+    };
+    const nowMs = Date.now();
+    const resetTargetMs =
+      Number(tq.resetAt || 0) ||
+      (Number(tq.remainingMs || 0) > 0 ? nowMs + Number(tq.remainingMs) : 0);
+    const fmtQuotaTimer = (ms: number) => {
+      const s = Math.max(0, Math.floor(ms / 1000));
+      const hh = String(Math.floor(s / 3600)).padStart(2, "0");
+      const mm = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+      const ss = String(s % 60).padStart(2, "0");
+      return `${hh}:${mm}:${ss}`;
+    };
+    const adGateBadge = tq.limitReached
+      ? { bg: "#fef2f2", border: "#fca5a5", color: "#991b1b", text: `Лимит ${tq.used}/${tq.maxPerDay} за 24 ч исчерпан` }
+      : tq.taskUnlocked
+        ? { bg: "#f0fdf4", border: "#86efac", color: "#166534", text: "✓ Задача разблокирована (2/2 рекламы)" }
+        : { bg: "#fffbeb", border: "#fde68a", color: "#92400e", text: `Просмотрено ${tq.adsWatchedCount}/2 · осталось задач: ${tq.remainingTasks}/${tq.maxPerDay}` };
+
     container.innerHTML = `
       <div class="sa-wrap">
         <div class="sa-hero">
@@ -520,6 +550,40 @@ async function renderClubCommunityTab(
               <div class="sa-kpi-v">${stats.totalActions || 0}</div>
               <div class="small sa-num" style="color:#b8d4c3">Обещаний: ${activePromises.length} · пауза: ${stats.daysSinceLastAction || 0} дн.</div>
             </div>
+            <div class="sa-kpi">
+              <div class="sa-kpi-l">Задачи за 24 часа</div>
+              <div class="sa-kpi-v" style="color:${tq.limitReached ? "#fca5a5" : "#fff"}">${tq.used}/${tq.maxPerDay}</div>
+              <div class="small sa-num" style="color:#b8d4c3">${resetTargetMs > nowMs ? `Сброс: <span id="comm_kpi_timer">${fmtQuotaTimer(resetTargetMs - nowMs)}</span>` : `Доступно: ${tq.remainingTasks}`}</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sa-section" style="border-color:${tq.taskUnlocked ? "#86efac" : tq.limitReached ? "#fca5a5" : "#cbd5e1"};background:${tq.taskUnlocked ? "#f7fef9" : tq.limitReached ? "#fffafa" : "#ffffff"}">
+          <div class="sa-sec-hdr">
+            <span>Допуск на 1 задачу общества (макс. ${tq.maxPerDay} задач за 24 ч)</span>
+            <span class="small sa-num" style="padding:3px 9px;border-radius:6px;font-weight:700;background:${adGateBadge.bg};border:1px solid ${adGateBadge.border};color:${adGateBadge.color}">
+              ${saEsc(adGateBadge.text)}
+            </span>
+          </div>
+          <div class="small muted" style="line-height:1.45;margin-bottom:10px">
+            Для выполнения 1 задачи необходимо посмотреть 2 рекламы (одну длинную и одну короткую) и <b>обязательно кликнуть по рекламе</b>.
+            ${resetTargetMs > nowMs ? ` · Ближайшее обновление слота через <b id="comm_quota_timer" class="sa-num">${fmtQuotaTimer(resetTargetMs - nowMs)}</b>.` : ""}
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <button type="button" class="btn sm ${tq.longDone ? "alt" : ""}" id="comm_ad_long_btn" ${tq.longDone || tq.limitReached ? "disabled" : ""} style="${tq.longDone ? "border-color:#86efac;background:#f0fdf4;color:#166534;font-weight:700" : ""}">
+              ${tq.longDone
+                ? "✓ 1. Длинная реклама (клик подтверждён)"
+                : tq.limitReached
+                  ? "1. Длинная реклама (лимит 5/5)"
+                  : "▶ 1. Длинная реклама (нужен клик)"}
+            </button>
+            <button type="button" class="btn sm ${tq.shortDone ? "alt" : ""}" id="comm_ad_short_btn" ${tq.shortDone || tq.limitReached ? "disabled" : ""} style="${tq.shortDone ? "border-color:#86efac;background:#f0fdf4;color:#166534;font-weight:700" : ""}">
+              ${tq.shortDone
+                ? "✓ 2. Короткая реклама (клик подтверждён)"
+                : tq.limitReached
+                  ? "2. Короткая реклама (лимит 5/5)"
+                  : "▶ 2. Короткая реклама (нужен клик)"}
+            </button>
           </div>
         </div>
 
@@ -577,7 +641,13 @@ async function renderClubCommunityTab(
             </div>
             <div class="row sp" style="gap:10px;flex-wrap:wrap">
               <span class="small muted">Опишите поведение клуба на месте — решение полностью за вами.</span>
-              <button type="button" class="btn" id="comm_resolve_btn" style="padding:10px 18px;font-weight:700;white-space:nowrap">Завершить событие →</button>
+              <button type="button" class="btn" id="comm_resolve_btn" style="padding:10px 18px;font-weight:700;white-space:nowrap" ${!tq.taskUnlocked ? "disabled" : ""}>
+                ${tq.limitReached
+                  ? `Лимит 5/5 за 24 ч`
+                  : !tq.taskUnlocked
+                    ? `Нужны 2 рекламы с кликом (${tq.adsWatchedCount}/2)`
+                    : "Завершить событие →"}
+              </button>
             </div>
           </div>
         ` : `
@@ -720,8 +790,12 @@ async function renderClubCommunityTab(
                 На месте возникнет живая ситуация — вы сами решите, как повести себя и отреагировать.
               </div>
               <div style="margin-top:12px">
-                <button type="button" class="btn" id="comm_start_btn" style="width:100%;padding:10px 14px;font-weight:700;white-space:nowrap" ${dateStatus.alreadyLogged ? "disabled" : ""}>
-                  Перейти к событию →
+                <button type="button" class="btn" id="comm_start_btn" style="width:100%;padding:10px 14px;font-weight:700;white-space:nowrap" ${dateStatus.alreadyLogged || !tq.taskUnlocked ? "disabled" : ""}>
+                  ${tq.limitReached
+                    ? `Лимит задач за 24 ч (${tq.used}/${tq.maxPerDay})`
+                    : !tq.taskUnlocked
+                      ? `Просмотрите 2 рекламы выше (${tq.adsWatchedCount}/2)`
+                      : "Перейти к событию →"}
                 </button>
               </div>
             </div>
@@ -833,11 +907,95 @@ async function renderClubCommunityTab(
         COMM_DRAFT.resolvePromiseText = "";
         clubData.fanRating = res.hub.fanRating;
         if (toast && res.activity) {
-          toast("Событие завершено — отклик горожан добавлен в хронику", "ok");
+          toast("Событие завершено — отклик горожан добавлен в хронику", false);
         }
         onRefresh();
       }
     });
+
+    const wireAdBtn = (btnId: string, blockKey: "community_long" | "community_short", adTitle: string, adSub: string) => {
+      const btn = container.querySelector(btnId) as HTMLButtonElement | null;
+      if (!btn) return;
+      btn.addEventListener("click", async () => {
+        if (btn.disabled) return;
+        const ext = (window as any).__RPL_EXT__;
+        if (!ext?.runAdsgramBlock) {
+          if (toast) toast("Модуль рекламы Adsgram ещё не загружен", true);
+          return;
+        }
+        const prevHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.textContent = "⏳ Показ рекламы (нужен клик)…";
+        try {
+          const adRes = await ext.runAdsgramBlock(blockKey, adTitle, adSub, { teamId: tid });
+          if (!adRes?.adProof || !adRes?.clicked) {
+            btn.disabled = false;
+            btn.innerHTML = prevHtml;
+            return;
+          }
+          const cred = await act(
+            () => api("/club/community/ad-credit", { teamId: tid, blockKey, adProof: adRes.adProof }),
+            ""
+          );
+          if (cred?.hub) {
+            hub = cred.hub;
+            pendingVisit = hub.pendingVisit || pendingVisit;
+            if (toast) {
+              const nextQ = cred.taskQuota || hub.taskQuota;
+              toast(
+                nextQ?.taskUnlocked
+                  ? "Обе рекламы с кликом подтверждены — можно выполнить задачу!"
+                  : `Реклама засчитана (${nextQ?.adsWatchedCount || 1}/2). Осталось посмотреть ещё одну рекламу с кликом.`,
+                false
+              );
+            }
+            paintAll();
+            return;
+          }
+        } catch (err: any) {
+          if (toast) toast(err?.message || "Не удалось подтвердить просмотр рекламы", true);
+        }
+        btn.disabled = false;
+        btn.innerHTML = prevHtml;
+      });
+    };
+
+    wireAdBtn(
+      "#comm_ad_long_btn",
+      "community_long",
+      "Задача общества (1/2) — Длинная реклама",
+      "Досмотрите длинную рекламу и обязательно кликните по объявлению"
+    );
+    wireAdBtn(
+      "#comm_ad_short_btn",
+      "community_short",
+      "Задача общества (2/2) — Короткая реклама",
+      "Досмотрите короткую рекламу и обязательно кликните по объявлению"
+    );
+
+    if (resetTargetMs > nowMs) {
+      const qTimer = setInterval(() => {
+        if (!container.isConnected) {
+          clearInterval(qTimer);
+          return;
+        }
+        const left = resetTargetMs - Date.now();
+        const kEl = container.querySelector("#comm_kpi_timer");
+        const qEl = container.querySelector("#comm_quota_timer");
+        if (!kEl && !qEl) {
+          clearInterval(qTimer);
+          return;
+        }
+        if (left <= 0) {
+          clearInterval(qTimer);
+          onRefresh();
+          return;
+        }
+        const formatted = fmtQuotaTimer(left);
+        if (kEl) kEl.textContent = formatted;
+        if (qEl) qEl.textContent = formatted;
+      }, 1000);
+    }
 
     container.querySelectorAll("[data-fulfill-promise]").forEach((btn) => {
       btn.addEventListener("click", () => {

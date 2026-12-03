@@ -4744,6 +4744,7 @@ function catLabelRu(cat: string): string {
     case 'transfers': return 'Трансферы';
     case 'morale': return 'Настроение и состав';
     case 'logistics': return 'Логистика выездов';
+    case 'community': return 'Работа с обществом';
     default: return cat;
   }
 }
@@ -5255,7 +5256,7 @@ export async function renderAdminAdsTab(ab: HTMLElement, ov: any, _reloadAdmin: 
     } else if (ADM_ADS_SUBTAB === 'settings') {
       const defs: any[] = cfg.defs || [];
       const blocksMap = cfg.blocks || {};
-      const categories = ['sponsors', 'predictions', 'friendly', 'national', 'interview', 'transfers', 'morale', 'logistics'];
+      const categories = ['sponsors', 'predictions', 'friendly', 'national', 'interview', 'transfers', 'morale', 'logistics', 'community'];
 
       bodyHtml = `
         <div class="panel">

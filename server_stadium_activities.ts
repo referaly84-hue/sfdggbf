@@ -1,5 +1,12 @@
 import crypto from "crypto";
 import type { Express, Request, Response } from "express";
+import {
+  checkCommunityTaskReadyToExecute,
+  consumeCommunityTaskCredit,
+  creditCommunityTaskAd,
+  getCommunityTaskQuotaSummary,
+  resolveActor,
+} from "./server_ads_predictions.ts";
 
 export const RUB_PER_EUR = 105;
 
@@ -3369,6 +3376,7 @@ export function getClubCommunityHub(ctx: StadiumActivitiesServerContext, teamId:
     fanRating: fanSummary,
     promises,
     pendingVisit,
+    taskQuota: getCommunityTaskQuotaSummary(db, teamId),
     roster,
     suggestedDates,
     activities: clubActs.slice(0, 30),
@@ -3449,6 +3457,11 @@ function finalizeCommunityVisitCommit(
       isNewCause,
       prevDescriptions,
     });
+
+    const consumeRes = consumeCommunityTaskCredit(db, teamId);
+    if (!consumeRes.ok) {
+      throw new Error(consumeRes.error);
+    }
 
     const createdAt = new Date().toISOString();
     const actId = ctx.uid();
@@ -3706,13 +3719,39 @@ export function registerStadiumActivitiesRoutes(app: Express, ctx: StadiumActivi
     }
   });
 
+  // Credit 1 watched + clicked ad (long or short) toward the current community task (max 5 tasks / 24h)
+  app.post("/api/club/community/ad-credit", ctx.needClub, (req: any, res: Response) => {
+    try {
+      const db = ctx.getDb();
+      ensureStadiumActivitiesDb(db);
+      const tObj = ctx.team(req.tid);
+      if (!tObj) return ctx.fail(res, "Клуб не найден", 404);
+      const blockKey = String(req.body?.blockKey || "").trim();
+      const actor = resolveActor(req);
+      const credited = creditCommunityTaskAd(db, req.tid, blockKey, actor.actorKey, req.body?.adProof);
+      if (!credited.ok) return ctx.fail(res, credited.error, 400);
+      ctx.save();
+      res.json({
+        ok: 1,
+        taskQuota: credited.quota,
+        hub: getClubCommunityHub(ctx, req.tid),
+      });
+    } catch (err: any) {
+      return ctx.fail(res, err?.message || "Ошибка подтверждения рекламы", 500);
+    }
+  });
+
   // Step 1 of interactive visit: User's free-form plan -> spawns live dynamic scene at venue
   app.post("/api/club/community/start", ctx.needClub, async (req: any, res: Response) => {
     try {
+      const db = ctx.getDb();
+      ensureStadiumActivitiesDb(db);
+      const quotaCheck = checkCommunityTaskReadyToExecute(db, req.tid);
+      if (!quotaCheck.ok) return ctx.fail(res, quotaCheck.error, 400);
+
       const v = validateAndBuildVisitInput(ctx, req.tid, req.body || {});
       if (!v.ok) return ctx.fail(res, v.error, v.status);
 
-      const db = ctx.getDb();
       const prevDescriptions: string[] = (db.communityActivities || [])
         .filter((a: any) => a && a.teamId === req.tid)
         .slice(0, 6)
@@ -3802,6 +3841,9 @@ export function registerStadiumActivitiesRoutes(app: Express, ctx: StadiumActivi
       const b = req.body || {};
       const db = ctx.getDb();
       ensureStadiumActivitiesDb(db);
+      const quotaCheck = checkCommunityTaskReadyToExecute(db, req.tid);
+      if (!quotaCheck.ok) return ctx.fail(res, quotaCheck.error, 400);
+
       const pending: CommunityPendingVisitRecord | undefined = db.communityPendingVisits?.[req.tid];
       if (!pending || (b.visitId && pending.id !== String(b.visitId))) {
         return ctx.fail(res, "Активный выезд не найден — начните оформление заново", 404);
@@ -3879,6 +3921,11 @@ export function registerStadiumActivitiesRoutes(app: Express, ctx: StadiumActivi
   // Direct single-step endpoint (compatible with free-form inputs)
   app.post("/api/club/community/activity", ctx.needClub, async (req: any, res: Response) => {
     try {
+      const db = ctx.getDb();
+      ensureStadiumActivitiesDb(db);
+      const quotaCheck = checkCommunityTaskReadyToExecute(db, req.tid);
+      if (!quotaCheck.ok) return ctx.fail(res, quotaCheck.error, 400);
+
       const b = req.body || {};
       const v = validateAndBuildVisitInput(ctx, req.tid, b);
       if (!v.ok) return ctx.fail(res, v.error, v.status);

@@ -5,7 +5,7 @@ import { familyNamesOf, isReserveOrYouthName } from './src/club_families.ts';
 export interface AdsgramBlockDef {
   key: string;
   label: string;
-  category: 'sponsors' | 'friendly' | 'predictions' | 'national' | 'interview' | 'transfers' | 'morale' | 'logistics';
+  category: 'sponsors' | 'friendly' | 'predictions' | 'national' | 'interview' | 'transfers' | 'morale' | 'logistics' | 'community';
   format: 'long' | 'short' | 'banner' | 'click_long';
   durationSec: number;
   requiresClick: boolean;
@@ -243,6 +243,26 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
     requiresClick: true,
     defaultBlockId: '62847',
     maxPerCycle: 100,
+  },
+  {
+    key: 'community_long',
+    label: 'Общество — Длинная реклама (выполнение задачи 1/2, клик обязателен)',
+    category: 'community',
+    format: 'click_long',
+    durationSec: 30,
+    requiresClick: true,
+    defaultBlockId: '62771',
+    maxPerCycle: 5,
+  },
+  {
+    key: 'community_short',
+    label: 'Общество — Короткая реклама (выполнение задачи 2/2, клик обязателен)',
+    category: 'community',
+    format: 'short',
+    durationSec: 5,
+    requiresClick: true,
+    defaultBlockId: 'int-62784',
+    maxPerCycle: 5,
   },
 ];
 
@@ -544,6 +564,217 @@ export function refundNtFriendlyAds(db: any, teamId: string) {
   const st = ensureNtFriendlyState(db, teamId);
   st.points += NT_FRIENDLY_REFUND_ADS;
   st.spent = Math.max(0, st.spent - NT_FRIENDLY_REFUND_ADS);
+}
+
+/* ───────── Задачи общества вне поля: макс. 5 за 24 часа + 2 рекламы (длинная и короткая) с кликом ───────── */
+export const COMMUNITY_TASKS_MAX_PER_24H = 5;
+export const COMMUNITY_AD_BLOCK_KEYS = ['community_long', 'community_short'] as const;
+
+export interface CommunityTaskQuotaSummary {
+  maxPerDay: number;
+  used: number;
+  remainingTasks: number;
+  limitReached: boolean;
+  resetAt: number | null;
+  remainingMs: number;
+  longDone: boolean;
+  shortDone: boolean;
+  adsWatchedCount: number;
+  adsRequiredPerTask: number;
+  taskUnlocked: boolean;
+  requiresClick: boolean;
+}
+
+function ensureCommunityTaskQuotaState(db: any, teamId: string) {
+  db.communityTaskQuota ||= {};
+  let st = db.communityTaskQuota[teamId];
+  if (!st || typeof st !== 'object') {
+    st = {
+      completedTimestamps: [],
+      longDone: false,
+      shortDone: false,
+      longWatchedAt: 0,
+      shortWatchedAt: 0,
+      totalCompleted: 0,
+    };
+    db.communityTaskQuota[teamId] = st;
+  }
+  const now = Date.now();
+  const rawTs = Array.isArray(st.completedTimestamps) ? st.completedTimestamps : [];
+  st.completedTimestamps = rawTs
+    .map((x: any) => Number(x || 0))
+    .filter((ts: number) => Number.isFinite(ts) && ts > 0 && now - ts < CYCLE_MS)
+    .sort((a: number, b: number) => a - b);
+
+  // Expire dangling partial ad progress after 24h
+  if (st.longDone && Number(st.longWatchedAt || 0) > 0 && now - Number(st.longWatchedAt) >= CYCLE_MS) {
+    st.longDone = false;
+    st.longWatchedAt = 0;
+  }
+  if (st.shortDone && Number(st.shortWatchedAt || 0) > 0 && now - Number(st.shortWatchedAt) >= CYCLE_MS) {
+    st.shortDone = false;
+    st.shortWatchedAt = 0;
+  }
+  if (st.completedTimestamps.length >= COMMUNITY_TASKS_MAX_PER_24H) {
+    st.longDone = false;
+    st.shortDone = false;
+  }
+  st.longDone = !!st.longDone;
+  st.shortDone = !!st.shortDone;
+  st.totalCompleted = Math.max(0, Number(st.totalCompleted || 0));
+  return st;
+}
+
+export function getCommunityTaskQuotaSummary(db: any, teamId: string): CommunityTaskQuotaSummary {
+  const st = ensureCommunityTaskQuotaState(db, teamId);
+  const now = Date.now();
+  const used = st.completedTimestamps.length;
+  const remainingTasks = Math.max(0, COMMUNITY_TASKS_MAX_PER_24H - used);
+  const limitReached = used >= COMMUNITY_TASKS_MAX_PER_24H;
+  const oldestTs = st.completedTimestamps[0] || 0;
+  const resetAt = oldestTs ? oldestTs + CYCLE_MS : null;
+  const remainingMs = resetAt ? Math.max(0, resetAt - now) : 0;
+  const longDone = !limitReached && !!st.longDone;
+  const shortDone = !limitReached && !!st.shortDone;
+  return {
+    maxPerDay: COMMUNITY_TASKS_MAX_PER_24H,
+    used,
+    remainingTasks,
+    limitReached,
+    resetAt,
+    remainingMs,
+    longDone,
+    shortDone,
+    adsWatchedCount: (longDone ? 1 : 0) + (shortDone ? 1 : 0),
+    adsRequiredPerTask: 2,
+    taskUnlocked: !limitReached && longDone && shortDone,
+    requiresClick: true,
+  };
+}
+
+export function checkCommunityTaskAdAllowed(
+  db: any,
+  teamId: string,
+  blockKey: string
+): { ok: true } | { ok: false; error: string } {
+  if (!(COMMUNITY_AD_BLOCK_KEYS as readonly string[]).includes(String(blockKey || ''))) {
+    return { ok: false, error: 'Неизвестный рекламный блок для задачи общества.' };
+  }
+  const q = getCommunityTaskQuotaSummary(db, teamId);
+  if (q.limitReached) {
+    return {
+      ok: false,
+      error: `За 24 часа можно выполнить максимум ${COMMUNITY_TASKS_MAX_PER_24H} задач общества (${q.used}/${COMMUNITY_TASKS_MAX_PER_24H}). Новый слот откроется через ${fmtCooldownWords(q.remainingMs)}.`,
+    };
+  }
+  if (blockKey === 'community_long' && q.longDone) {
+    return {
+      ok: false,
+      error: 'Длинная реклама для текущей задачи уже просмотрена и подтверждена. Осталось посмотреть короткую рекламу с кликом.',
+    };
+  }
+  if (blockKey === 'community_short' && q.shortDone) {
+    return {
+      ok: false,
+      error: 'Короткая реклама для текущей задачи уже просмотрена и подтверждена. Осталось посмотреть длинную рекламу с кликом.',
+    };
+  }
+  return { ok: true };
+}
+
+export function creditCommunityTaskAd(
+  db: any,
+  teamId: string,
+  blockKey: string,
+  actorKey: string,
+  adProof?: string
+): { ok: true; quota: CommunityTaskQuotaSummary } | { ok: false; error: string } {
+  const chk = checkCommunityTaskAdAllowed(db, teamId, blockKey);
+  if (!chk.ok) {
+    recordAdFailure(registeredAdCtx, {
+      stage: 'credit',
+      category: 'limit',
+      blockKey,
+      actorKey,
+      detail: chk.error,
+    });
+    return chk;
+  }
+  const v = verifyAndConsumeAdProof(
+    adProof,
+    blockKey,
+    actorKey,
+    true,
+    actorKey.startsWith('club:') ? 'admin' : undefined
+  );
+  if (!v.ok) return v;
+
+  const st = ensureCommunityTaskQuotaState(db, teamId);
+  const now = Date.now();
+  if (blockKey === 'community_long') {
+    st.longDone = true;
+    st.longWatchedAt = now;
+  } else {
+    st.shortDone = true;
+    st.shortWatchedAt = now;
+  }
+  const quota = getCommunityTaskQuotaSummary(db, teamId);
+  pushAdEvent(registeredAdCtx, {
+    type: 'credit',
+    blockKey,
+    blockId: getAdsgramBlocks(db)[blockKey] || blockKey,
+    actorKey,
+    detail: `Задача общества (${blockKey === 'community_long' ? 'длинная' : 'короткая'} + клик): прогресс ${quota.adsWatchedCount}/2 · за 24 ч ${quota.used}/${quota.maxPerDay}`,
+  });
+  return { ok: true, quota };
+}
+
+export function checkCommunityTaskReadyToExecute(
+  db: any,
+  teamId: string
+): { ok: true; quota: CommunityTaskQuotaSummary } | { ok: false; error: string } {
+  const q = getCommunityTaskQuotaSummary(db, teamId);
+  if (q.limitReached) {
+    return {
+      ok: false,
+      error: `За 24 часа можно выполнить максимум ${COMMUNITY_TASKS_MAX_PER_24H} задач общества (${q.used}/${COMMUNITY_TASKS_MAX_PER_24H}). Новый слот откроется через ${fmtCooldownWords(q.remainingMs)}.`,
+    };
+  }
+  if (!q.longDone && !q.shortDone) {
+    return {
+      ok: false,
+      error: 'Для выполнения 1 задачи общества посмотрите 2 рекламы (длинную и короткую) с обязательным кликом по объявлению.',
+    };
+  }
+  if (!q.longDone) {
+    return {
+      ok: false,
+      error: 'Для выполнения задачи осталось посмотреть длинную рекламу с обязательным кликом.',
+    };
+  }
+  if (!q.shortDone) {
+    return {
+      ok: false,
+      error: 'Для выполнения задачи осталось посмотреть короткую рекламу с обязательным кликом.',
+    };
+  }
+  return { ok: true, quota: q };
+}
+
+export function consumeCommunityTaskCredit(
+  db: any,
+  teamId: string
+): { ok: true; quota: CommunityTaskQuotaSummary } | { ok: false; error: string } {
+  const ready = checkCommunityTaskReadyToExecute(db, teamId);
+  if (!ready.ok) return ready;
+  const st = ensureCommunityTaskQuotaState(db, teamId);
+  st.completedTimestamps.push(Date.now());
+  st.longDone = false;
+  st.shortDone = false;
+  st.longWatchedAt = 0;
+  st.shortWatchedAt = 0;
+  st.totalCompleted = Number(st.totalCompleted || 0) + 1;
+  return { ok: true, quota: getCommunityTaskQuotaSummary(db, teamId) };
 }
 
 function fmtCooldownWords(ms: number): string {
@@ -5739,6 +5970,15 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
             });
           }
         }
+      } else if (blockKey === 'community_long' || blockKey === 'community_short') {
+        if (!actor.teamId) {
+          return failStart('Задачи общества доступны только из кабинета клуба.', { category: 'other', blockId });
+        }
+        const commChk = checkCommunityTaskAdAllowed(db, actor.teamId, blockKey);
+        if (!commChk.ok) {
+          const q = getCommunityTaskQuotaSummary(db, actor.teamId);
+          return failStart(commChk.error, { category: q.limitReached ? 'limit' : 'other', blockId });
+        }
       }
     }
     if (blockKey === 'player_talk' && blockId !== PLAYER_TALK_REQUIRED_BLOCK_ID) {
@@ -7419,6 +7659,8 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
         case 'transfer_request': return 'Заявка на трансфер';
         case 'player_talk': return `Разговор с игроком (1/ТО · #${PLAYER_TALK_REQUIRED_BLOCK_ID})`;
         case 'logistics_note': return 'Особое поручение на выезд (клик)';
+        case 'community_long': return 'Задача общества (длинная + клик, 5/24ч)';
+        case 'community_short': return 'Задача общества (короткая + клик, 5/24ч)';
         default: return '—';
       }
     };
