@@ -1039,30 +1039,30 @@ export function ensureClubFanRating(ctx: StadiumActivitiesServerContext, teamId:
   const lastDelta = lastAct ? Number(lastAct.deltaPoints || 0) : 0;
   if (rec.decayPoints >= 2.0 && (!lastSincereDate || daysSince >= 10)) {
     rec.trend = "decaying";
-    rec.trendLabel = `Падает из-за простоя (−${rec.decayPoints.toFixed(1)})`;
+    rec.trendLabel = "Снижается";
     rec.decayNote =
       acts.length === 0
-        ? `С начала сезона прошло ${daysSince} дн. без выездов к людям — доверие в городе снижается (−${rec.decayPoints.toFixed(1)} б.).`
-        : `Давно не было искренних акций (${daysSince} дн.) — о делах клуба забывают (−${rec.decayPoints.toFixed(1)} б.).`;
+        ? `С начала сезона прошло ${daysSince} дн. без городских событий.`
+        : `Прошло ${daysSince} дн. с прошлой встречи с горожанами.`;
   } else if (brokenPromisesCount > 0 && (!lastAct || lastDelta <= 0)) {
     rec.trend = "falling";
-    rec.trendLabel = "Падает (сорвано обещание)";
-    rec.decayNote = `Невыполненные обещания подрывают репутацию в городе (−${brokenPromisesPenalty.toFixed(1)} б.).`;
+    rec.trendLabel = "Снижается (сорвано обещание)";
+    rec.decayNote = "Невыполненные обещания подрывают репутацию в городе.";
   } else if (lastAct && lastDelta < 0) {
     rec.trend = "falling";
-    rec.trendLabel = "Падает (показуха)";
-    rec.decayNote = "Последний выезд восприняли как пиар и формальность — люди не любят фальши.";
+    rec.trendLabel = "Снижается";
+    rec.decayNote = "Последний визит оставил у горожан прохладное впечатление.";
   } else if (lastAct && lastDelta >= 1.5 && daysSince <= 6) {
     rec.trend = "rising";
-    rec.trendLabel = "Растёт от живых дел";
-    rec.decayNote = "В городе тепло обсуждают недавний искренний визит команды.";
+    rec.trendLabel = "Растёт";
+    rec.decayNote = "В городе тепло обсуждают недавний визит команды.";
   } else if (rec.decayPoints > 0) {
     rec.trend = "decaying";
-    rec.trendLabel = `Начинает снижаться (−${rec.decayPoints.toFixed(1)})`;
-    rec.decayNote = `Прошло ${daysSince} дн. с прошлой искренней встречи — стоит выбраться к людям в будни.`;
+    rec.trendLabel = "Постепенно утихает";
+    rec.decayNote = `Прошло ${daysSince} дн. с последней встречи в городе.`;
   } else {
     rec.trend = "steady";
-    rec.trendLabel = "Ровное доверие";
+    rec.trendLabel = "Ровно";
     rec.decayNote = daysSince <= 6 ? "Недавний визит ещё свеж в памяти горожан." : "";
   }
 
@@ -2901,18 +2901,18 @@ function buildDeterministicFreeFormScene(params: {
   if (signals.prHits > 0) {
     return {
       dilemmaKind: "cameras_tension",
-      sceneTitle: `На месте: косые взгляды в «${venueName}»`,
-      sceneText: `В «${venueName}» сразу заметили подготовку к съёмкам и пиару. Администратор и старшие ребята напряглись и переглядываются: «Мы думали, вы просто к нам в гости заглянули, а тут опять камеры и отчёты…»`,
-      scenePromptHint: "Вы можете всё переиграть прямо сейчас: отказаться от съёмки, поменять формат или продолжить как задумали.",
+      sceneTitle: `На месте: обстановка в «${venueName}»`,
+      sceneText: `В «${venueName}» сразу заметили съёмочную группу и подготовку к репортажу. Администратор и старшие ребята переглядываются: «Мы думали, вы просто в гости заглянули, а тут камеры и съёмка…»`,
+      scenePromptHint: "Опишите, как команда продолжит встречу и отреагирует на обстановку.",
     };
   }
 
   if (signals.proxyHits > 0 || (participants.length === 0 && !includeCoach)) {
     return {
       dilemmaKind: "nobody_from_squad",
-      sceneTitle: `На пороге «${venueName}» ждут живых лиц`,
-      sceneText: `Сотрудники «${venueName}» выглядывают во двор: передача или визит проходит без футболистов основы и без тренера. Люди благодарят за внимание, но честно спрашивают, неужели игроки «${clubName}» не нашли часа заехать в будний день.`,
-      scenePromptHint: "Решите, как вырулить ситуацию прямо сейчас: подключить кого-то из команды, остаться и помочь руками или пообещать реальный приезд.",
+      sceneTitle: `На пороге «${venueName}»`,
+      sceneText: `Сотрудники «${venueName}» выглядывают во двор: от клуба приехали без игроков основы и без главного тренера. Люди благодарят за визит и интересуются, как команда планирует провести время.`,
+      scenePromptHint: "Опишите дальнейшие действия представителей клуба на встрече.",
     };
   }
 
@@ -2920,8 +2920,8 @@ function buildDeterministicFreeFormScene(params: {
     return {
       dilemmaKind: "matchday_rush",
       sceneTitle: `День игры и визит в «${venueName}»`,
-      sceneText: `До матча «${dateInfo.matchLabel || clubName}» считанные часы, и в «${venueName}» это сразу чувствуется — все понимают, что команде пора на стадион. Кто-то вполголоса спрашивает ${leadPlayer}: «Успеете вообще побыть с нами или через десять минут убежите на разминку?»`,
-      scenePromptHint: "Опишите, как команда поведёт себя в этой спешке и что действительно сделает до отъезда.",
+      sceneText: `До матча «${dateInfo.matchLabel || clubName}» считанные часы, и в «${venueName}» это чувствуется — команде скоро ехать на стадион. Кто-то вполголоса спрашивает ${leadPlayer}: «Успеете вообще побыть с нами до выезда на игру?»`,
+      scenePromptHint: "Опишите, как команда проведёт это время до отъезда.",
     };
   }
 
@@ -2929,16 +2929,16 @@ function buildDeterministicFreeFormScene(params: {
     return {
       dilemmaKind: "live_human_moment",
       sceneTitle: `На площадке в «${venueName}»`,
-      sceneText: `Ваш замысел («${description.slice(0, 120)}${description.length > 120 ? "…" : ""}») задал хороший тон, но в живой обстановке всё сложнее плана: двое самых тихих ребят стоят в стороне и стесняются подойти к ${leadPlayer}, а инвентаря на всех не хватает.`,
-      scenePromptHint: "Напишите своими словами, что именно вы сделаете на месте в этот момент.",
+      sceneText: `В «${venueName}» живая обстановка отличается от плана: двое ребят стоят в стороне и стесняются подойти к ${leadPlayer}, а инвентаря на всех не хватает.`,
+      scenePromptHint: "Напишите своими словами, что именно сделает команда на месте.",
     };
   }
 
   return {
     dilemmaKind: "live_human_moment",
     sceneTitle: `Живая встреча в «${venueName}»`,
-    sceneText: `Когда ${leadPlayer} и команда прибыли в «${venueName}», стало ясно: заготовленного сценария мало — люди тянутся к обычному живому разговору, просят внимания к своим бытовым мелочам и смотрят, насколько вы включитесь по-настоящему.`,
-    scenePromptHint: "Свободно опишите дальнейшие действия команды и ваши слова людям на месте.",
+    sceneText: `Когда ${leadPlayer} и команда прибыли в «${venueName}», стало ясно: заготовленного плана недостаточно — люди тянутся к обычному разговору и обращаются со своими бытовыми вопросами.`,
+    scenePromptHint: "Свободно опишите дальнейшие действия и слова команды на месте.",
   };
 }
 
@@ -2973,7 +2973,7 @@ async function buildFreeFormVisitScene(
 
   try {
     const sys =
-      "Ты автор живых текстовых сцен для футбольного симулятора в России. Пользователь сам придумал выезд клуба к обществу в городе (без шаблонов). Опиши короткую, жизненную сцену прямо на месте события: что неожиданно происходит, как реагируют люди и какой человеческий выбор или трудность возникает прямо сейчас. Не давай готовых вариантов A/B/C, не упоминай баллы/рейтинг, не читай мораль.";
+      "Ты автор живых текстовых сцен для футбольного симулятора в России. Пользователь сам придумал выезд клуба в городе. Опиши короткую жизненную сцену на месте события: что происходит вокруг и какая реальная ситуация возникает перед командой. Не давай готовых вариантов, не намекай на «правильный» ответ, не читай мораль и не упоминай баллы, рейтинг или критерии оценки.";
     const user = JSON.stringify({
       club: params.teamObj.name,
       city: params.teamObj.city || "",
@@ -2989,7 +2989,7 @@ async function buildFreeFormVisitScene(
       fulfillingPromise: params.fulfillingPromise?.title || "",
       userNewPromise: params.plannedPromiseText || "",
       instruction:
-        'Верни строго JSON: {"sceneTitle": "короткий заголовок до 60 символов", "sceneText": "2–3 живых предложения о том, что команда видит на месте и какая человеческая ситуация/вопрос возникли прямо перед ними", "promptHint": "1 короткая подсказка (до 90 символов), на что пользователю ответить своими словами"}',
+        'Верни строго JSON: {"sceneTitle": "короткий заголовок до 60 символов", "sceneText": "2–3 живых нейтральных предложения о том, что команда видит на месте и какая ситуация возникла", "promptHint": "1 короткий нейтральный вопрос до 90 символов без подсказок правильного поведения"}',
     });
     const ai = await ctx.aiCtxRun(() => ctx.llmJSON!(sys, user, { json: true, task: "community_scene", temp: 0.78, max: 520 }));
     if (ai && typeof ai === "object") {
@@ -3180,17 +3180,17 @@ async function evaluateCommunityImpact(
 
   let reactionText = "";
   if (fullSig.isGibberish) {
-    reactionText = `В «${venueName}» не поняли замысла клуба «${teamObj.name}» — вместо живого участия получилась сухая формальность, оставившая горожан в недоумении.`;
+    reactionText = `В «${venueName}» не поняли замысла клуба «${teamObj.name}» — встреча получилась скомканной и оставила горожан в недоумении.`;
   } else if (sincerityTier === "heartfelt") {
     reactionText = fulfillingPromise
-      ? `В «${venueName}» встретили как своих: ${fallbackNames} вернулись по слову в будний день и честно провели время с людьми без всякой показухи.`
-      : `Живой, честный визит «${teamObj.name}» в «${venueName}»: ${fallbackNames} уделили людям настоящее время и тепло, без лишней суеты и камер.`;
+      ? `В «${venueName}» встретили как своих: ${fallbackNames} вернулись по слову и по-настоящему душевно провели время с людьми.`
+      : `Живой, тёплый визит «${teamObj.name}» в «${venueName}»: ${fallbackNames} уделили людям настоящее внимание и человеческое тепло.`;
   } else if (sincerityTier === "ordinary") {
-    reactionText = `Встреча в «${venueName}» прошла ровно и спокойно: ${fallbackNames} выполнили обещанное по делу, но людям немного не хватило личной теплоты.`;
+    reactionText = `Встреча в «${venueName}» прошла ровно и спокойно: ${fallbackNames} пообщались по делу, хотя людям немного не хватило личной теплоты.`;
   } else if (sincerityTier === "formal") {
-    reactionText = `В «${venueName}» заметили поспешность и формальный подход — полезный жест остался холодным, словно пункт в отчёте.`;
+    reactionText = `В «${venueName}» заметили поспешность и сдержанность — встреча прошла суховато, без настоящего контакта с людьми.`;
   } else {
-    reactionText = `В «${venueName}» и городе сразу раскусили показуху: ставка на пиар, суету или пустую отписку вызвала раздражение вместо доверия.`;
+    reactionText = `В «${venueName}» осталась холодная отстранённость: люди почувствовали суету и не увидели в приезде живого участия.`;
   }
 
   let sinceritySummary = reasons.length
@@ -3224,7 +3224,7 @@ async function evaluateCommunityImpact(
         isDuplicateText: planSig.isDuplicate || resSig.isDuplicate,
         baselineSincerity: sincerityScore,
         instruction:
-          'Верни строго JSON: {"sincerityScore": целое 0..100, "topicLabel": "короткая тема дела 2-3 слова", "sincerityReason": "1 короткая фраза до 110 симв. почему люди так оценили поступок", "reaction": "2 живых предложения на русском о реакции людей/детей именно на то, что написал пользователь (без цифр рейтинга)"}',
+          'Верни строго JSON: {"sincerityScore": целое 0..100, "topicLabel": "короткая тема дела 2-3 слова", "sincerityReason": "1 короткая фраза до 110 симв.", "reaction": "2 живых художественных предложения на русском о том, как люди на месте отнеслись к визиту, БЕЗ цифр рейтинга, БЕЗ упоминания баллов и БЕЗ объяснения механики (не пиши слова вроде «показуха», «для рейтинга», «плюс за будний день»)"}',
       });
       const aiRes = await ctx.aiCtxRun(() => ctx.llmJSON!(sys, user, { json: true, task: "community_activity", temp: 0.65, max: 520 }));
       if (aiRes && typeof aiRes === "object") {
