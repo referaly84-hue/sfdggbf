@@ -1585,6 +1585,58 @@ function showAdLoadingBanner(label: string, onCancel: () => void): () => void {
   };
 }
 
+function parseTgLaunchParamsFromRaw(raw: string): boolean {
+  if (!raw) return false;
+  try {
+    const cleaned = raw.replace(/^[^#?]*[#?]/, '').replace(/[#?]/g, '&');
+    const p = new URLSearchParams(cleaned);
+    const data = p.get('tgWebAppData') || '';
+    const platform = p.get('tgWebAppPlatform') || '';
+    return Boolean(platform && data && data.includes('user='));
+  } catch {
+    return false;
+  }
+}
+
+function hasAdsgramTelegramLaunchParams(): boolean {
+  if (typeof window === 'undefined') return false;
+  const wa: any = window.Telegram?.WebApp;
+  const waInitData = typeof wa?.initData === 'string' ? wa.initData.trim() : '';
+  const waPlatform = typeof wa?.platform === 'string' ? wa.platform.trim() : '';
+  const waVersion = typeof wa?.version === 'string' ? wa.version.trim() : '';
+  const waUserId = wa?.initDataUnsafe?.user?.id;
+  if (waInitData && waInitData.includes('user=') && waUserId && waPlatform && waPlatform !== 'unknown' && waVersion) {
+    return true;
+  }
+  try {
+    if (parseTgLaunchParamsFromRaw(window.location.href)) return true;
+    const nav = performance?.getEntriesByType?.('navigation')?.[0] as PerformanceNavigationTiming | undefined;
+    if (nav?.name && parseTgLaunchParamsFromRaw(nav.name)) return true;
+  } catch {}
+  try {
+    const initParamsRaw = sessionStorage.getItem('__telegram__initParams');
+    if (initParamsRaw) {
+      const obj = JSON.parse(initParamsRaw);
+      if (obj?.tgWebAppPlatform && typeof obj?.tgWebAppData === 'string' && obj.tgWebAppData.includes('user=')) {
+        return true;
+      }
+    }
+    for (const k of ['tma.js/launch-params', 'tapps/launchParams', 'telegram-apps/launch-params', 'adsgram/launch-params']) {
+      const val = sessionStorage.getItem(k);
+      if (!val) continue;
+      if (val.startsWith('{')) {
+        const obj = JSON.parse(val);
+        if (obj?.tgWebAppPlatform && typeof obj?.tgWebAppData === 'string' && obj.tgWebAppData.includes('user=')) {
+          return true;
+        }
+      } else if (parseTgLaunchParamsFromRaw(val)) {
+        return true;
+      }
+    }
+  } catch {}
+  return false;
+}
+
 /**
  * Executes an Adsgram ad block (Rewarded, Interstitial int-*, or Task task-*)
  * strictly matching the official Adsgram SDK docs.
@@ -1596,12 +1648,29 @@ export async function runAdsgramBlock(
   opts?: { teamId?: string; isAdminTest?: boolean; extraStartParams?: Record<string, any> }
 ): Promise<{ adProof: string; blockKey: string; blockId?: string; clicked: boolean; cooldown?: any } | null> {
   const { api, e, toast, modal } = B();
-  const wa = window.Telegram?.WebApp;
-  const tgInitData = typeof wa?.initData === 'string' ? wa.initData : '';
-  const tgUser = wa?.initDataUnsafe?.user || null;
+  const startupCtx = readTelegramStartupContext();
+  const tgInitData = startupCtx.tgInitData || '';
+  const tgUser = startupCtx.tgUser || null;
   const teamIdParam = opts?.teamId ? { teamId: opts.teamId } : {};
   const adminTestParam = opts?.isAdminTest ? { isAdminTest: true } : {};
   const extraParams = opts?.extraStartParams && typeof opts.extraStartParams === 'object' ? opts.extraStartParams : {};
+
+  // Adsgram SDK throws a noisy alert/console error (AdsgramError: Unable to retrieve launch parameters...)
+  // whenever invoked outside Telegram Mini App without valid launch parameters.
+  if (!hasAdsgramTelegramLaunchParams()) {
+    api('/ads/client-event', {
+      blockKey,
+      blockId: '',
+      kind: 'cancel',
+      reasonCode: 'outside_telegram',
+      detail: 'Открытие рекламы Adsgram вне Telegram Mini App (отсутствуют параметры запуска Telegram).',
+      tgInitData,
+      tgUser,
+      ...teamIdParam,
+    }).catch(() => {});
+    toast('Adsgram: реклама работает только при запуске игры внутри Telegram Mini App.', true);
+    return null;
+  }
 
   let userCancelledLoad = false;
   let activeController: any = null;
@@ -2131,6 +2200,7 @@ export async function runAdsgramBlock(
   let preStartTimer: any = null;
   try {
     const showPromise = Promise.resolve(controller.show());
+    showPromise.catch(() => {});
     const preStartGuard = new Promise<never>((_resolve, reject) => {
       preStartTimer = setTimeout(() => {
         if (!adStarted && !bannerNotFound && !skipped && !rewardEventFired && !completeEventFired) {
