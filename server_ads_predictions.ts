@@ -246,22 +246,22 @@ export const ADSGRAM_BLOCKS: AdsgramBlockDef[] = [
   },
   {
     key: 'community_long',
-    label: 'Общество — Длинная реклама (выполнение задачи 1/2, клик обязателен)',
+    label: 'Общество — Длинная реклама (выполнение задачи 1/2, клик обязателен, перерыв 2 мин)',
     category: 'community',
     format: 'click_long',
     durationSec: 30,
     requiresClick: true,
-    defaultBlockId: '62771',
+    defaultBlockId: '63414',
     maxPerCycle: 5,
   },
   {
     key: 'community_short',
-    label: 'Общество — Короткая реклама (выполнение задачи 2/2, клик обязателен)',
+    label: 'Общество — Короткая реклама (выполнение задачи 2/2, клик обязателен, перерыв 2 мин)',
     category: 'community',
     format: 'short',
     durationSec: 5,
     requiresClick: true,
-    defaultBlockId: 'int-62784',
+    defaultBlockId: 'int-63413',
     maxPerCycle: 5,
   },
 ];
@@ -583,6 +583,17 @@ export interface CommunityTaskQuotaSummary {
   adsRequiredPerTask: number;
   taskUnlocked: boolean;
   requiresClick: boolean;
+  cooldownMs: number;
+  blocks: {
+    community_long: {
+      cooldownRemainingMs: number;
+      nextAvailableAt: number | null;
+    };
+    community_short: {
+      cooldownRemainingMs: number;
+      nextAvailableAt: number | null;
+    };
+  };
 }
 
 function ensureCommunityTaskQuotaState(db: any, teamId: string) {
@@ -595,6 +606,7 @@ function ensureCommunityTaskQuotaState(db: any, teamId: string) {
       shortDone: false,
       longWatchedAt: 0,
       shortWatchedAt: 0,
+      lastAdAt: { community_long: 0, community_short: 0 },
       totalCompleted: 0,
     };
     db.communityTaskQuota[teamId] = st;
@@ -619,6 +631,11 @@ function ensureCommunityTaskQuotaState(db: any, teamId: string) {
     st.longDone = false;
     st.shortDone = false;
   }
+  if (!st.lastAdAt || typeof st.lastAdAt !== 'object') {
+    st.lastAdAt = {};
+  }
+  st.lastAdAt.community_long = Number(st.lastAdAt.community_long || st.longWatchedAt || 0);
+  st.lastAdAt.community_short = Number(st.lastAdAt.community_short || st.shortWatchedAt || 0);
   st.longDone = !!st.longDone;
   st.shortDone = !!st.shortDone;
   st.totalCompleted = Math.max(0, Number(st.totalCompleted || 0));
@@ -636,6 +653,8 @@ export function getCommunityTaskQuotaSummary(db: any, teamId: string): Community
   const remainingMs = resetAt ? Math.max(0, resetAt - now) : 0;
   const longDone = !limitReached && !!st.longDone;
   const shortDone = !limitReached && !!st.shortDone;
+  const longCdLeft = limitReached ? 0 : getCooldownLeftMs(st.lastAdAt.community_long);
+  const shortCdLeft = limitReached ? 0 : getCooldownLeftMs(st.lastAdAt.community_short);
   return {
     maxPerDay: COMMUNITY_TASKS_MAX_PER_24H,
     used,
@@ -649,6 +668,17 @@ export function getCommunityTaskQuotaSummary(db: any, teamId: string): Community
     adsRequiredPerTask: 2,
     taskUnlocked: !limitReached && longDone && shortDone,
     requiresClick: true,
+    cooldownMs: AD_COOLDOWN_MS,
+    blocks: {
+      community_long: {
+        cooldownRemainingMs: longCdLeft,
+        nextAvailableAt: longCdLeft > 0 ? now + longCdLeft : null,
+      },
+      community_short: {
+        cooldownRemainingMs: shortCdLeft,
+        nextAvailableAt: shortCdLeft > 0 ? now + shortCdLeft : null,
+      },
+    },
   };
 }
 
@@ -656,7 +686,7 @@ export function checkCommunityTaskAdAllowed(
   db: any,
   teamId: string,
   blockKey: string
-): { ok: true } | { ok: false; error: string } {
+): { ok: true } | { ok: false; error: string; isCooldown?: boolean } {
   if (!(COMMUNITY_AD_BLOCK_KEYS as readonly string[]).includes(String(blockKey || ''))) {
     return { ok: false, error: 'Неизвестный рекламный блок для задачи общества.' };
   }
@@ -679,6 +709,15 @@ export function checkCommunityTaskAdAllowed(
       error: 'Короткая реклама для текущей задачи уже просмотрена и подтверждена. Осталось посмотреть длинную рекламу с кликом.',
     };
   }
+  const st = ensureCommunityTaskQuotaState(db, teamId);
+  const cdLeft = getCooldownLeftMs(st.lastAdAt[blockKey]);
+  if (cdLeft > 0) {
+    return {
+      ok: false,
+      isCooldown: true,
+      error: `Перерыв между просмотрами этого блока (2 мин): подождите ещё ${fmtCooldownWords(cdLeft)}.`,
+    };
+  }
   return { ok: true };
 }
 
@@ -693,7 +732,7 @@ export function creditCommunityTaskAd(
   if (!chk.ok) {
     recordAdFailure(registeredAdCtx, {
       stage: 'credit',
-      category: 'limit',
+      category: chk.isCooldown ? 'cooldown' : 'limit',
       blockKey,
       actorKey,
       detail: chk.error,
@@ -711,6 +750,7 @@ export function creditCommunityTaskAd(
 
   const st = ensureCommunityTaskQuotaState(db, teamId);
   const now = Date.now();
+  st.lastAdAt[blockKey] = now;
   if (blockKey === 'community_long') {
     st.longDone = true;
     st.longWatchedAt = now;
@@ -5977,7 +6017,7 @@ export function registerAdsAndPredictionsRoutes(app: Express, ctx: AdServerConte
         const commChk = checkCommunityTaskAdAllowed(db, actor.teamId, blockKey);
         if (!commChk.ok) {
           const q = getCommunityTaskQuotaSummary(db, actor.teamId);
-          return failStart(commChk.error, { category: q.limitReached ? 'limit' : 'other', blockId });
+          return failStart(commChk.error, { category: q.limitReached ? 'limit' : commChk.isCooldown ? 'cooldown' : 'other', blockId });
         }
       }
     }

@@ -515,12 +515,29 @@ async function renderClubCommunityTab(
     const resetTargetMs =
       Number(tq.resetAt || 0) ||
       (Number(tq.remainingMs || 0) > 0 ? nowMs + Number(tq.remainingMs) : 0);
+    const blkLong = tq.blocks?.community_long || {};
+    const blkShort = tq.blocks?.community_short || {};
+    const longCdTarget =
+      Number(blkLong.nextAvailableAt || 0) ||
+      (Number(blkLong.cooldownRemainingMs || 0) > 0 ? nowMs + Number(blkLong.cooldownRemainingMs) : 0);
+    const shortCdTarget =
+      Number(blkShort.nextAvailableAt || 0) ||
+      (Number(blkShort.cooldownRemainingMs || 0) > 0 ? nowMs + Number(blkShort.cooldownRemainingMs) : 0);
+    const longInCd = !tq.limitReached && !tq.longDone && longCdTarget > nowMs;
+    const shortInCd = !tq.limitReached && !tq.shortDone && shortCdTarget > nowMs;
+
     const fmtQuotaTimer = (ms: number) => {
       const s = Math.max(0, Math.floor(ms / 1000));
       const hh = String(Math.floor(s / 3600)).padStart(2, "0");
       const mm = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
       const ss = String(s % 60).padStart(2, "0");
       return `${hh}:${mm}:${ss}`;
+    };
+    const fmtCdShort = (ms: number) => {
+      const s = Math.max(0, Math.ceil(ms / 1000));
+      const mm = String(Math.floor(s / 60)).padStart(2, "0");
+      const ss = String(s % 60).padStart(2, "0");
+      return `${mm}:${ss}`;
     };
     const adGateBadge = tq.limitReached
       ? { bg: "#fef2f2", border: "#fca5a5", color: "#991b1b", text: `Лимит ${tq.used}/${tq.maxPerDay} за 24 ч исчерпан` }
@@ -566,23 +583,27 @@ async function renderClubCommunityTab(
             </span>
           </div>
           <div class="small muted" style="line-height:1.45;margin-bottom:10px">
-            Для выполнения 1 задачи необходимо посмотреть 2 рекламы (одну длинную и одну короткую) и <b>обязательно кликнуть по рекламе</b>.
+            Для выполнения 1 задачи необходимо посмотреть 2 рекламы Adsgram (одну длинную и одну короткую) и <b>обязательно кликнуть по рекламе</b>. Перерыв между просмотрами 1 блока — <b>2 минуты</b>.
             ${resetTargetMs > nowMs ? ` · Ближайшее обновление слота через <b id="comm_quota_timer" class="sa-num">${fmtQuotaTimer(resetTargetMs - nowMs)}</b>.` : ""}
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-            <button type="button" class="btn sm ${tq.longDone ? "alt" : ""}" id="comm_ad_long_btn" ${tq.longDone || tq.limitReached ? "disabled" : ""} style="${tq.longDone ? "border-color:#86efac;background:#f0fdf4;color:#166534;font-weight:700" : ""}">
+            <button type="button" class="btn sm ${tq.longDone || longInCd ? "alt" : ""}" id="comm_ad_long_btn" ${tq.longDone || tq.limitReached || longInCd ? "disabled" : ""} style="font-variant-numeric:tabular-nums;${tq.longDone ? "border-color:#86efac;background:#f0fdf4;color:#166534;font-weight:700" : ""}">
               ${tq.longDone
                 ? "✓ 1. Длинная реклама (клик подтверждён)"
                 : tq.limitReached
                   ? "1. Длинная реклама (лимит 5/5)"
-                  : "▶ 1. Длинная реклама (нужен клик)"}
+                  : longInCd
+                    ? `⏳ 1. Длинная реклама (<span id="comm_long_cd">${fmtCdShort(longCdTarget - nowMs)}</span>)`
+                    : "▶ 1. Длинная реклама (нужен клик)"}
             </button>
-            <button type="button" class="btn sm ${tq.shortDone ? "alt" : ""}" id="comm_ad_short_btn" ${tq.shortDone || tq.limitReached ? "disabled" : ""} style="${tq.shortDone ? "border-color:#86efac;background:#f0fdf4;color:#166534;font-weight:700" : ""}">
+            <button type="button" class="btn sm ${tq.shortDone || shortInCd ? "alt" : ""}" id="comm_ad_short_btn" ${tq.shortDone || tq.limitReached || shortInCd ? "disabled" : ""} style="font-variant-numeric:tabular-nums;${tq.shortDone ? "border-color:#86efac;background:#f0fdf4;color:#166534;font-weight:700" : ""}">
               ${tq.shortDone
                 ? "✓ 2. Короткая реклама (клик подтверждён)"
                 : tq.limitReached
                   ? "2. Короткая реклама (лимит 5/5)"
-                  : "▶ 2. Короткая реклама (нужен клик)"}
+                  : shortInCd
+                    ? `⏳ 2. Короткая реклама (<span id="comm_short_cd">${fmtCdShort(shortCdTarget - nowMs)}</span>)`
+                    : "▶ 2. Короткая реклама (нужен клик)"}
             </button>
           </div>
         </div>
@@ -973,28 +994,53 @@ async function renderClubCommunityTab(
       "Досмотрите короткую рекламу и обязательно кликните по объявлению"
     );
 
-    if (resetTargetMs > nowMs) {
+    if ((container as any).__commQuotaTimer) {
+      clearInterval((container as any).__commQuotaTimer);
+      (container as any).__commQuotaTimer = null;
+    }
+
+    if (resetTargetMs > nowMs || longInCd || shortInCd) {
       const qTimer = setInterval(() => {
         if (!container.isConnected) {
           clearInterval(qTimer);
           return;
         }
-        const left = resetTargetMs - Date.now();
-        const kEl = container.querySelector("#comm_kpi_timer");
-        const qEl = container.querySelector("#comm_quota_timer");
-        if (!kEl && !qEl) {
-          clearInterval(qTimer);
-          return;
+        const nowTick = Date.now();
+        if (resetTargetMs > nowMs) {
+          const left = resetTargetMs - nowTick;
+          const kEl = container.querySelector("#comm_kpi_timer");
+          const qEl = container.querySelector("#comm_quota_timer");
+          if (left <= 0) {
+            clearInterval(qTimer);
+            onRefresh();
+            return;
+          }
+          const formatted = fmtQuotaTimer(left);
+          if (kEl) kEl.textContent = formatted;
+          if (qEl) qEl.textContent = formatted;
         }
-        if (left <= 0) {
-          clearInterval(qTimer);
-          onRefresh();
-          return;
+        if (longInCd) {
+          const leftL = longCdTarget - nowTick;
+          const lEl = container.querySelector("#comm_long_cd");
+          if (leftL <= 0) {
+            clearInterval(qTimer);
+            onRefresh();
+            return;
+          }
+          if (lEl) lEl.textContent = fmtCdShort(leftL);
         }
-        const formatted = fmtQuotaTimer(left);
-        if (kEl) kEl.textContent = formatted;
-        if (qEl) qEl.textContent = formatted;
+        if (shortInCd) {
+          const leftS = shortCdTarget - nowTick;
+          const sEl = container.querySelector("#comm_short_cd");
+          if (leftS <= 0) {
+            clearInterval(qTimer);
+            onRefresh();
+            return;
+          }
+          if (sEl) sEl.textContent = fmtCdShort(leftS);
+        }
       }, 1000);
+      (container as any).__commQuotaTimer = qTimer;
     }
 
     container.querySelectorAll("[data-fulfill-promise]").forEach((btn) => {
