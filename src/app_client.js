@@ -8110,18 +8110,18 @@ async function pgClub(app) {
 
   <div class="tabs">
     <button data-t="matches" class="${CT === 'matches' ? 'on' : ''}">Матчи и тактика</button>
-    <button data-t="stadium" class="${CT === 'stadium' ? 'on' : ''}" style="${(c.stadiumMatchday?.motNeedActionCount || 0) > 0 && CT !== 'stadium' ? 'background:#fefce8;color:#854d0e;font-weight:700;border-color:#f59e0b' : ''}">🎭 Стадион и шоу ${(c.stadiumMatchday?.motNeedActionCount || 0) > 0 ? `(⭐ ${c.stadiumMatchday.motNeedActionCount})` : ''}</button>
-    <button data-t="community" class="${CT === 'community' ? 'on' : ''}">🤝 Общество и будни${(c.fanRating?.stats?.totalActions || 0) > 0 ? ` (${c.fanRating.stats.totalActions})` : ''}</button>
-    <button data-t="logistics" class="${CT === 'logistics' ? 'on' : ''}" style="${(c.awayLogistics?.unplannedCount || 0) > 0 && CT !== 'logistics' ? 'background:#fffbeb;color:#92400e;font-weight:700' : ''}">✈️ Выезд и логистика ${(c.awayLogistics?.unplannedCount || 0) ? `(${c.awayLogistics.unplannedCount})` : ''}</button>
+    <button data-t="stadium" class="${CT === 'stadium' ? 'on' : ''}" style="${(c.stadiumMatchday?.motNeedActionCount || 0) > 0 && CT !== 'stadium' ? 'background:#fefce8;color:#854d0e;font-weight:700;border-color:#f59e0b' : ''}">🎭 Стадион ${(c.stadiumMatchday?.motNeedActionCount || 0) > 0 ? `(⭐ ${c.stadiumMatchday.motNeedActionCount})` : ''}</button>
+    <button data-t="community" class="${CT === 'community' ? 'on' : ''}">🤝 Общество${(c.fanRating?.stats?.totalActions || 0) > 0 ? ` (${c.fanRating.stats.totalActions})` : ''}</button>
+    <button data-t="logistics" class="${CT === 'logistics' ? 'on' : ''}" style="${(c.awayLogistics?.unplannedCount || 0) > 0 && CT !== 'logistics' ? 'background:#fffbeb;color:#92400e;font-weight:700' : ''}">✈️ Выезд ${(c.awayLogistics?.unplannedCount || 0) ? `(${c.awayLogistics.unplannedCount})` : ''}</button>
     <button data-t="stats" class="${CT === 'stats' ? 'on' : ''}">📊 Статистика</button>
     <button data-t="squad" class="${CT === 'squad' ? 'on' : ''}">Состав и заявка (${c.squad.length}/${c.squadMax} · ${(c.roster || c.squad).length})</button>
-    ${famTeams.length ? `<button data-t="family" class="${CT === 'family' ? 'on' : ''}">🔄 Перевод (основа ↔ дубль)</button>` : ''}
+    ${famTeams.length ? `<button data-t="family" class="${CT === 'family' ? 'on' : ''}">🔄 Перевод</button>` : ''}
     <button data-t="staff" class="${CT === 'staff' ? 'on' : ''}" style="${(c.staffSlots || []).some(x => x.required && !x.member) ? 'background:#fee2e2;color:#991b1b;font-weight:700' : (c.coachRequests?.pending?.length ? 'background:#fef3c7;color:#92400e;font-weight:700' : '')}">🧑‍🏫 Штаб ${(c.staffSlots || []).filter(x => x.required && !x.member).length ? `(не хватает: ${(c.staffSlots || []).filter(x => x.required && !x.member).length})` : (c.coachRequests?.pending?.length ? '(⏳ замена в штабе)' : '')}</button>
     <button data-t="staffmarket" class="${CT === 'staffmarket' ? 'on' : ''}" style="${(c.staffOffers?.incoming?.length) ? 'background:#dcfce7;color:#166534;font-weight:700' : ''}">🔄 Рынок тренеров ${((c.staffOffers?.incoming?.length || 0) + (c.staffOffers?.outgoing?.length || 0) + (c.coachWatchlist?.length || 0)) ? `(${((c.staffOffers?.incoming?.length || 0) + (c.staffOffers?.outgoing?.length || 0)) || ('✏️' + (c.coachWatchlist?.length || 0))})` : ''}</button>
     <button data-t="foreign" class="${CT === 'foreign' ? 'on' : ''}" style="${c.foreignOffers?.length ? 'background:#dcfce7;color:#166534;font-weight:700' : ''}">🌍 Зарубежные предложения ${c.foreignOffers?.length ? `<span style="background:#dc2626;color:#fff;border-radius:10px;padding:2px 7px;font-size:11px;margin-left:4px">${c.foreignOffers.length}</span>` : ''}</button>
     <button data-t="friendly" class="${CT === 'friendly' ? 'on' : ''}">Товарищеские ${(c.friendly?.incoming?.length || 0) ? `(${c.friendly.incoming.length})` : ''}</button>
     <button data-t="transfers" class="${CT === 'transfers' ? 'on' : ''}">Трансферы ${((c.incomingTransfers?.length || 0) + (c.outgoingTransfers?.length || 0)) ? `(${c.incomingTransfers.length + c.outgoingTransfers.length})` : ''}</button>
-    <button data-t="sponsors" class="${CT === 'sponsors' ? 'on' : ''}">💰 Спонсоры и РФС</button>
+    <button data-t="sponsors" class="${CT === 'sponsors' ? 'on' : ''}">💰 Спонсоры</button>
     <button data-t="fines" class="${CT === 'fines' ? 'on' : ''}">⚖️ КДК и Фэйр-плэй${(c.finesSummary?.finesCount || 0) > 0 ? ` (${c.finesSummary.finesCount})` : ''}</button>
     <button data-t="finances" class="${CT === 'finances' ? 'on' : ''}">🏦 VLF Банк</button>
   </div>
